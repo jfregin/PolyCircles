@@ -40,6 +40,21 @@
       border: 1px solid #0f3460;
     }
     canvas { display: block; cursor: pointer; }
+    .add-button-tooltip {
+      position: absolute;
+      z-index: 7;
+      top: 12px;
+      left: 50px;
+      display: none;
+      padding: 4px 7px;
+      color: #eee;
+      background: #1a1a2e;
+      border: 1px solid #0f3460;
+      border-radius: 4px;
+      font-size: 12px;
+      white-space: nowrap;
+      pointer-events: none;
+    }
     .view-toggle {
       position: absolute;
       z-index: 5;
@@ -201,6 +216,7 @@
   <div class="main-area">
     <div class="canvas-wrap">
       <canvas id="rings" width="500" height="500"></canvas>
+      <div id="add-button-tooltip" class="add-button-tooltip" role="tooltip" aria-hidden="true">Add ring (A)</div>
       <div id="bar-inputs" class="bar-inputs" style="display: none"></div>
       <div id="mod-matrix" class="mod-matrix" style="display: none">
         <div class="mod-matrix-title">Modulation matrix</div>
@@ -432,6 +448,7 @@
 
     let addButtonFlashStart = 0;
     let addButtonAnimating = false;
+    let addButtonHovered = false;
 
     function flashAddButton() {
       addButtonFlashStart = performance.now();
@@ -1188,6 +1205,17 @@
       });
     }
 
+    function setAddButtonHovered(hovered) {
+      const changed = addButtonHovered !== hovered;
+      addButtonHovered = hovered;
+      const tooltip = document.getElementById('add-button-tooltip');
+      if (tooltip) {
+        tooltip.style.display = hovered ? 'block' : 'none';
+        tooltip.setAttribute('aria-hidden', String(!hovered));
+      }
+      if (changed) draw();
+    }
+
     function drawAddButton() {
       const bx = ADD_BUTTON_X;
       const by = ADD_BUTTON_Y;
@@ -1196,7 +1224,11 @@
         : 0;
       ctx.beginPath();
       ctx.arc(bx, by, ADD_BUTTON_RADIUS, 0, Math.PI * 2);
-      ctx.strokeStyle = '#4a5a7a';
+      if (addButtonHovered) {
+        ctx.fillStyle = 'rgba(233, 69, 96, 0.18)';
+        ctx.fill();
+      }
+      ctx.strokeStyle = addButtonHovered ? '#e94560' : '#4a5a7a';
       ctx.lineWidth = 1.5;
       ctx.stroke();
       if (flash > 0) {
@@ -1215,7 +1247,7 @@
       ctx.lineTo(bx + 6, by);
       ctx.moveTo(bx, by - 6);
       ctx.lineTo(bx, by + 6);
-      ctx.strokeStyle = flash > 0.4 ? '#ffffff' : '#8aa0c0';
+      ctx.strokeStyle = flash > 0.4 || addButtonHovered ? '#ffffff' : '#8aa0c0';
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
@@ -2060,6 +2092,8 @@
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
+      const overAddButton = Math.hypot(x - ADD_BUTTON_X, y - ADD_BUTTON_Y) <= ADD_BUTTON_HIT_RADIUS;
+      setAddButtonHovered(overAddButton && !stripDrag && !rotationDrag);
       if (stripDrag && e.pointerId === stripDrag.pointerId) {
         const delta = e.clientY - stripDrag.startY;
         if (Math.abs(delta) < 3) return;
@@ -2129,6 +2163,7 @@
     });
 
     canvas.addEventListener('pointerleave', () => {
+      setAddButtonHovered(false);
       if (!stripDrag && !rotationDrag) canvas.style.cursor = 'pointer';
     });
 
