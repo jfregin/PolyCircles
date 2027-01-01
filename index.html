@@ -520,18 +520,23 @@
       };
     }
 
+    function createHistoryState(state) {
+      return {
+        rings: state.rings,
+        ringCounter: state.ringCounter,
+        soloRingId: state.soloRingId,
+        globals: {
+          bpm: state.globals.bpm
+        }
+      };
+    }
+
     function cloneState(state) {
       return JSON.parse(JSON.stringify(state));
     }
 
     function captureSnapshot() {
-      return {
-        state: cloneState(createState()),
-        selectedRingId,
-        selectedCellIndex,
-        selectedSubcellIndex,
-        lastSelectedRingId
-      };
+      return { state: cloneState(createState()) };
     }
 
     let undoStack = [];
@@ -539,7 +544,7 @@
 
     function pushHistory(snapshot) {
       const previous = undoStack[undoStack.length - 1];
-      if (previous && JSON.stringify(previous.state) === JSON.stringify(snapshot.state)) return;
+      if (previous && JSON.stringify(createHistoryState(previous.state)) === JSON.stringify(createHistoryState(snapshot.state))) return;
       undoStack.push(snapshot);
       if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
       redoStack = [];
@@ -629,11 +634,7 @@
 
     function restoreSnapshot(snapshot) {
       if (isPlaying) stop();
-      if (!applyState(cloneState(snapshot.state))) return;
-      selectedRingId = snapshot.selectedRingId;
-      selectedCellIndex = snapshot.selectedCellIndex;
-      selectedSubcellIndex = snapshot.selectedSubcellIndex;
-      lastSelectedRingId = snapshot.lastSelectedRingId;
+      if (!applyState(cloneState(createHistoryState(snapshot.state)))) return;
       if (selectedRingId !== null && !rings.some(r => r.id === selectedRingId)) {
         selectedRingId = rings.length ? rings[0].id : null;
       }
