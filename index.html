@@ -211,6 +211,7 @@
     Hotkeys: A = add ring (or click the ⊕ at the center),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
+    Enter applies a field and deselects it; Esc deselects the field, cell and ring.
     All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
   </p>
 
@@ -1124,9 +1125,26 @@
     // (ignored while typing in inputs)
     document.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
       const key = e.key;
+      const isField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+      if (key === 'Enter' && isField) {
+        e.preventDefault();
+        e.target.blur();
+        return;
+      }
+
+      if (key === 'Escape') {
+        if (isField) e.target.blur();
+        selectedRingId = null;
+        selectedCellIndex = null;
+        selectedSubcellIndex = null;
+        updatePanels();
+        draw();
+        return;
+      }
+
+      if (isField) return;
 
       if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
         e.preventDefault();
