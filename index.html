@@ -322,7 +322,7 @@
 
   <p class="info">
     Click a ring to select it and the cell under the cursor. Each ring has its own cycle length
-    and rotation. Drag a ring in circle or row view to rotate it; Snap switches between cell and degree input.
+    and rotation. Drag a ring or its selected grip in circle or row view to rotate it; Snap switches between cell and degree input.
     Ring Width changes thickness; Ring Distance controls the spacing between rings.
     Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
@@ -338,6 +338,7 @@
     M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
+    Cmd/Ctrl+Z undoes and Cmd/Ctrl+Shift+Z redoes completed edits and gestures.
     All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
   </p>
 
@@ -358,6 +359,8 @@
     const SUBGAP_PX = 1;
     const ADD_BUTTON_RADIUS = 14;
     const ADD_BUTTON_HIT_RADIUS = 20;
+    const ROTATION_HANDLE_RADIUS = 5;
+    const ROTATION_HANDLE_HIT_RADIUS = 12;
     const ADD_FLASH_DURATION = 250;
     const ROW_MARGIN_X = 12;
     const ROW_TOP = 52;
@@ -466,9 +469,10 @@
     }
 
     const STORAGE_KEY = 'polyrhythmic-circles-v1';
+    const HISTORY_LIMIT = 100;
 
-    function saveState() {
-      const state = {
+    function createState() {
+      return {
         rings: rings.map(r => ({
           id: r.id,
           numCells: r.numCells,
@@ -505,14 +509,46 @@
           midiOutputId: preferredMidiOutputId
         }
       };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     }
 
-    function loadState() {
+    function cloneState(state) {
+      return JSON.parse(JSON.stringify(state));
+    }
+
+    function captureSnapshot() {
+      return {
+        state: cloneState(createState()),
+        selectedRingId,
+        selectedCellIndex,
+        selectedSubcellIndex,
+        lastSelectedRingId
+      };
+    }
+
+    let undoStack = [];
+    let redoStack = [];
+
+    function pushHistory(snapshot) {
+      const previous = undoStack[undoStack.length - 1];
+      if (previous && JSON.stringify(previous.state) === JSON.stringify(snapshot.state)) return;
+      undoStack.push(snapshot);
+      if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+      redoStack = [];
+    }
+
+    function resetHistory() {
+      undoStack = [captureSnapshot()];
+      redoStack = [];
+    }
+
+    function saveState(recordHistory = true) {
+      const snapshot = captureSnapshot();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot.state));
+      if (recordHistory) pushHistory(snapshot);
+    }
+
+    function applyState(state) {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return false;
-        const state = JSON.parse(raw);
         if (!state.rings || !Array.isArray(state.rings)) return false;
 
         rings = state.rings.map(r => {
@@ -559,6 +595,7 @@
           }
         }
 
+        ringStates.clear();
         for (const ring of rings) {
           ringStates.set(ring.id, {
             schedCell: 0, schedSubcell: 0, nextNoteTime: 0,
@@ -569,6 +606,53 @@
       } catch (e) {
         return false;
       }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        return applyState(JSON.parse(raw));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function restoreSnapshot(snapshot) {
+      if (isPlaying) stop();
+      if (!applyState(cloneState(snapshot.state))) return;
+      selectedRingId = snapshot.selectedRingId;
+      selectedCellIndex = snapshot.selectedCellIndex;
+      selectedSubcellIndex = snapshot.selectedSubcellIndex;
+      lastSelectedRingId = snapshot.lastSelectedRingId;
+      if (selectedRingId !== null && !rings.some(r => r.id === selectedRingId)) {
+        selectedRingId = rings.length ? rings[0].id : null;
+      }
+      if (selectedRingId === null) {
+        selectedCellIndex = null;
+        selectedSubcellIndex = null;
+      } else {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (selectedCellIndex === null || selectedCellIndex < 0 || selectedCellIndex >= ring.numCells) selectedCellIndex = 0;
+        const count = ring.subdivisions[selectedCellIndex] || 1;
+        if (selectedSubcellIndex === null || selectedSubcellIndex < 0 || selectedSubcellIndex >= count) selectedSubcellIndex = 0;
+      }
+      updatePanels();
+      applyLayout();
+      saveState(false);
+    }
+
+    function undo() {
+      if (undoStack.length <= 1) return;
+      redoStack.push(undoStack.pop());
+      restoreSnapshot(undoStack[undoStack.length - 1]);
+    }
+
+    function redo() {
+      if (redoStack.length === 0) return;
+      const snapshot = redoStack.pop();
+      undoStack.push(snapshot);
+      restoreSnapshot(snapshot);
     }
 
     function getRingScale() {
@@ -945,6 +1029,50 @@
       }
     }
 
+    function rotationHandlePosition(ring) {
+      if (!ring) return null;
+      if (viewMode === 'rows') {
+        const rowIndex = getRowsOrderedRings().findIndex(r => r.id === ring.id);
+        if (rowIndex < 0) return null;
+        const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
+        const spanW = (ring.cycleBeats / maxCycle) * (canvas.width - 2 * ROW_MARGIN_X);
+        if (spanW <= 0) return null;
+        const cellW = spanW / ring.numCells;
+        const rawX = ROW_MARGIN_X - ((ring.rotation || 0) - 0.5) * cellW;
+        const x = ROW_MARGIN_X + (((rawX - ROW_MARGIN_X) % spanW) + spanW) % spanW;
+        return { x, y: ROW_TOP + rowIndex * getRowPitch() + RING_THICKNESS / 2 };
+      }
+      const cellAngle = (Math.PI * 2) / ring.numCells;
+      const angle = -Math.PI / 2 - ((ring.rotation || 0) - 0.5) * cellAngle;
+      return { x: centerX + Math.cos(angle) * ring.radius, y: centerY + Math.sin(angle) * ring.radius };
+    }
+
+    function rotationHandleAt(x, y) {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (!ring) return null;
+      const position = rotationHandlePosition(ring);
+      if (!position || Math.hypot(x - position.x, y - position.y) > ROTATION_HANDLE_HIT_RADIUS) return null;
+      return { ring, position };
+    }
+
+    function drawRotationHandle() {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (!ring) return;
+      const position = rotationHandlePosition(ring);
+      if (!position) return;
+      ctx.beginPath();
+      ctx.arc(position.x, position.y, ROTATION_HANDLE_RADIUS, 0, Math.PI * 2);
+      ctx.fillStyle = ring.color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(position.x, position.y, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#16213e';
+      ctx.fill();
+    }
+
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (viewMode === 'rows') {
@@ -952,6 +1080,7 @@
       } else {
         drawCircular();
       }
+      drawRotationHandle();
       drawStrip();
       drawAddButton();
       updateBarInputs();
@@ -1891,10 +2020,12 @@
       }
       const onAddButton = Math.hypot(x - ADD_BUTTON_X, y - ADD_BUTTON_Y) <= ADD_BUTTON_HIT_RADIUS;
       if (e.button === 0 && !onAddButton && !(stripVisible && y >= stripTop)) {
-        const ring = viewMode === 'rows'
+        const handle = rotationHandleAt(x, y);
+        const ring = handle ? handle.ring : viewMode === 'rows'
           ? getRowRingAt(y)
           : getRingAtDistance(Math.hypot(x - centerX, y - centerY));
         if (ring) {
+          if (handle) suppressClick = true;
           paintState = null;
           rotationDrag = {
             pointerId: e.pointerId,
@@ -1973,7 +2104,10 @@
       }
       if (stripDrag || rotationDrag) return;
       if (!paintState) {
-        canvas.style.cursor = Math.abs(y - stripLineY()) <= STRIP_DIVIDER_HIT ? 'ns-resize' : 'pointer';
+        const overHandle = rotationHandleAt(x, y);
+        canvas.style.cursor = Math.abs(y - stripLineY()) <= STRIP_DIVIDER_HIT
+          ? 'ns-resize'
+          : overHandle ? 'grab' : 'pointer';
         return;
       }
       if (!paintState.inStrip) return;
@@ -2195,6 +2329,13 @@
 
       if (isField) return;
 
+      if (lower === 'z' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
+      }
+
       if (lower === 'x') {
         e.preventDefault();
         toggleModMatrix();
@@ -2344,6 +2485,7 @@
       }
       draw();
     }
+    resetHistory();
     updateViewToggle();
     updateDrawToolButton();
     updateStripVisibility();
