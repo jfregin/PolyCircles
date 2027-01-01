@@ -94,8 +94,9 @@
       background: #16213e;
       border: 1px solid #0f3460;
       border-radius: 4px;
+      font-size: 12px;
     }
-    .mod-matrix-title { margin-bottom: 6px; font-size: 0.75em; }
+    .mod-matrix-title { margin-bottom: 6px; font-size: 12px; }
     .mod-matrix-row {
       display: grid;
       grid-template-columns: 90px repeat(4, minmax(0, 1fr));
@@ -103,8 +104,8 @@
       align-items: center;
       margin-bottom: 4px;
     }
-    .mod-matrix-row.header { color: #888; font-size: 9px; }
-    .mod-matrix-ring-name { overflow: hidden; font-size: 10px; text-overflow: ellipsis; }
+    .mod-matrix-row.header { color: #888; font-size: 12px; }
+    .mod-matrix-ring-name { overflow: hidden; font-size: 12px; text-overflow: ellipsis; }
     .mod-matrix-row select {
       width: 100%;
       min-width: 0;
@@ -113,9 +114,9 @@
       background: #1a1a2e;
       border: 1px solid #0f3460;
       border-radius: 2px;
-      font-size: 9px;
+      font-size: 12px;
     }
-    .mod-matrix-empty { color: #888; font-size: 10px; }
+    .mod-matrix-empty { color: #888; font-size: 12px; }
     .draw-tool { top: auto; bottom: 28px; }
     .strip-arrow {
       top: 424px;
@@ -327,9 +328,9 @@
     Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
-    In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or probability;
+    In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
-    V = velocity bars, G = gate bars, C = probability bars (same key again hides);
+    V = velocity bars, G = gate bars, C = chance bars (same key again hides);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     The top modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
@@ -391,7 +392,7 @@
     const COLORS = ['#e94560', '#0f9960', '#f5a623', '#7b68ee', '#ff6b8a', '#4ecdc4', '#ff9f43', '#54a0ff'];
     const DRAW_TOOLS = ['velocity', 'gate', 'probability'];
     const DRAW_TOOL_KEYS = { velocity: 'velocities', gate: 'gates', probability: 'probabilities' };
-    const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Probability' };
+    const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Chance' };
 
     const NOTE_OFFSETS = { C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4, F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11 };
 
@@ -1510,7 +1511,7 @@
       container.innerHTML = '';
       const header = document.createElement('div');
       header.className = 'mod-matrix-row header';
-      for (const label of ['Ring', 'Notes from', 'Velocity from', 'Gates from', 'Chance from']) {
+      for (const label of ['Ring', 'Notes', 'Velocity', 'Gates', 'Chance']) {
         const cell = document.createElement('div');
         cell.textContent = label;
         header.appendChild(cell);
@@ -1533,10 +1534,10 @@
         name.style.color = ring.color;
         row.appendChild(name);
         for (const [field, label] of [
-          ['noteSourceId', 'Notes from'],
-          ['velocitySourceId', 'Velocity from'],
-          ['gateSourceId', 'Gates from'],
-          ['probabilitySourceId', 'Chance from']
+          ['noteSourceId', 'Notes'],
+          ['velocitySourceId', 'Velocity'],
+          ['gateSourceId', 'Gates'],
+          ['probabilitySourceId', 'Chance']
         ]) {
           const select = document.createElement('select');
           fillRingSelect(select, ring, ring[field]);
@@ -1885,7 +1886,7 @@
       const layout = stripLayout();
       if (!layout) {
         ctx.fillStyle = '#4a5a7a';
-        ctx.fillText('Select a ring to draw velocity, gate, or probability', STRIP_X, stripTop + 16);
+        ctx.fillText('Select a ring to draw velocity, gate, or chance', STRIP_X, stripTop + 16);
         return;
       }
       const { ring, bars, linkedFrom } = layout;
@@ -2262,7 +2263,7 @@
       for (const tool of DRAW_TOOLS) {
         document.getElementById(`icon-${tool}`).style.display = tool === other ? '' : 'none';
       }
-      const title = other === 'probability' ? 'Switch to probability' : `Switch to ${other} drawing`;
+      const title = other === 'probability' ? 'Switch to chance' : `Switch to ${other} drawing`;
       btn.title = title;
       btn.setAttribute('aria-label', title);
     }
