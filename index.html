@@ -542,7 +542,10 @@
         }
 
         if (state.globals) {
-          if (state.globals.bpm) document.getElementById('bpm').value = state.globals.bpm;
+          if (state.globals.bpm !== undefined) {
+            const bpm = parseFloat(state.globals.bpm);
+            document.getElementById('bpm').value = Number.isFinite(bpm) ? Math.max(20, Math.min(300, bpm)) : 120;
+          }
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
           if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = state.globals.ringWidth;
           if (state.globals.ringDistance !== undefined) document.getElementById('ring-distance').value = state.globals.ringDistance;
@@ -625,7 +628,8 @@
     }
 
     function getBPM() {
-      return parseFloat(document.getElementById('bpm').value) || 120;
+      const value = parseFloat(document.getElementById('bpm').value);
+      return Number.isFinite(value) ? Math.max(20, Math.min(300, value)) : 120;
     }
 
     function getCycleDuration(ring) {
@@ -635,6 +639,12 @@
 
     function getCellDuration(ring) {
       return getCycleDuration(ring) / ring.numCells;
+    }
+
+    function initialNoteTime(ring, now) {
+      const duration = getCellDuration(ring);
+      const phase = Number.isFinite(duration) && duration > 0 ? rotationFraction(ring) * duration : 0;
+      return now + 0.1 + phase;
     }
 
     function assignRadii() {
@@ -648,9 +658,10 @@
     // so new rings stay low-cell but differ from each other.
     function nextDefaultCellCount() {
       const used = new Set(rings.map(r => r.numCells));
-      let n = 3;
-      while (used.has(n)) n++;
-      return n;
+      for (let n = 3; n <= MAX_CELLS; n++) {
+        if (!used.has(n)) return n;
+      }
+      return null;
     }
 
     function nextDefaultMidiChannel() {
@@ -662,8 +673,9 @@
     }
 
     function addRing() {
-      ringCounter++;
       const numCells = nextDefaultCellCount();
+      if (numCells === null) return;
+      ringCounter++;
       const midiChannel = nextDefaultMidiChannel();
       const ring = {
         id: ringCounter,
@@ -694,7 +706,7 @@
       });
       if (isPlaying && audioContext) {
         // Start fresh instead of catching up from time 0 (which would fire a burst)
-        ringStates.get(ring.id).nextNoteTime = audioContext.currentTime + 0.1;
+        ringStates.get(ring.id).nextNoteTime = initialNoteTime(ring, audioContext.currentTime);
       }
       selectedRingId = ring.id;
       selectedCellIndex = 0;
@@ -737,6 +749,40 @@
       saveState();
     }
 
+    function reconcileRingState(ring) {
+      const state = ringStates.get(ring.id);
+      if (state) {
+        if (state.schedCell >= ring.numCells) {
+          state.schedCell = 0;
+          state.schedSubcell = 0;
+        }
+        const schedCount = ring.subdivisions[rotationDataIndex(ring, state.schedCell)] || 1;
+        state.schedSubcell = Math.max(0, Math.min(state.schedSubcell, schedCount - 1));
+        if (state.dispCell >= ring.numCells) {
+          state.dispCell = -1;
+          state.dispSubcell = 0;
+          state.dispTriggered = false;
+        }
+        if (state.dispCell >= 0) {
+          const dispCount = ring.subdivisions[rotationDataIndex(ring, state.dispCell)] || 1;
+          state.dispSubcell = Math.max(0, Math.min(state.dispSubcell, dispCount - 1));
+        }
+        if (state.lastEvent) {
+          const event = state.lastEvent;
+          const count = ring.subdivisions[event.dataIndex] || 1;
+          if (event.dataIndex < 0 || event.dataIndex >= ring.numCells || event.subIndex < 0 || event.subIndex >= count) state.lastEvent = null;
+          else event.subIndex = Math.max(0, Math.min(event.subIndex, count - 1));
+        }
+      }
+      if (selectedRingId === ring.id && selectedCellIndex !== null) {
+        if (selectedCellIndex >= ring.numCells) selectedCellIndex = ring.numCells - 1;
+        const count = ring.subdivisions[selectedCellIndex] || 1;
+        if (selectedSubcellIndex !== null) {
+          selectedSubcellIndex = Math.max(0, Math.min(selectedSubcellIndex, count - 1));
+        }
+      }
+    }
+
     function setRingCellCount(ring, newCount) {
       const oldSub = ring.subdivisions;
       const oldProb = ring.probabilities;
@@ -759,14 +805,7 @@
         ring.velocities[i] = Array.isArray(oldVel[i]) ? oldVel[i] : [DEFAULT_VELOCITY];
         ring.gates[i] = Array.isArray(oldGate[i]) ? oldGate[i] : [100];
       }
-      if (selectedCellIndex !== null && selectedCellIndex >= newCount) {
-        selectedCellIndex = newCount - 1;
-      }
-      const state = ringStates.get(ring.id);
-      if (state.schedCell >= newCount) {
-        state.schedCell = 0;
-        state.schedSubcell = 0;
-      }
+      reconcileRingState(ring);
     }
 
     function resizeSubcellArrays(ring, cellIndex, val) {
@@ -784,6 +823,7 @@
         }
         arr.length = val;
       }
+      reconcileRingState(ring);
     }
 
     function getRingAtDistance(dist) {
@@ -1047,7 +1087,7 @@
       gain.connect(audioContext.destination);
       osc.frequency.value = freq;
       osc.type = 'sine';
-      const volume = 0.2 * (velocity / 127);
+      const volume = 0.2 * (normalizeVelocity(velocity) / 127);
       const gateDuration = Math.max(0.0001, (gatePct / 100) * subDur);
       const attack = Math.min(0.005, gateDuration / 3);
       const release = Math.min(0.03, gateDuration / 3);
@@ -1102,8 +1142,9 @@
       const midi = noteToMidi(noteStr);
       if (midi === null || !midiOutput) return;
       const noteNumber = Math.max(0, Math.min(127, midi));
+      const midiVelocity = normalizeVelocity(velocity);
       const when = performance.now() + Math.max(0, (audioTime - audioContext.currentTime) * 1000);
-      midiOutput.send([0x90 | (channel & 0x0F), noteNumber, velocity], when);
+      midiOutput.send([0x90 | (channel & 0x0F), noteNumber, midiVelocity], when);
       midiOutput.send([0x80 | (channel & 0x0F), noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
     }
 
@@ -1117,6 +1158,15 @@
 
     function paramDefault(key) {
       return key === 'notes' ? DEFAULT_NOTE : key === 'velocities' ? DEFAULT_VELOCITY : 100;
+    }
+
+    function normalizeVelocity(value) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.max(1, Math.min(127, Math.round(parsed))) : DEFAULT_VELOCITY;
+    }
+
+    function normalizeParamValue(key, value) {
+      return key === 'velocities' ? normalizeVelocity(value) : value;
     }
 
     function sourcePlayhead(source) {
@@ -1143,12 +1193,12 @@
       if (source && source.id !== ring.id) {
         const pos = positions ? sourcePlayheadAt(source, positions, atTime) : sourcePlayhead(source);
         const arr = source[key] && source[key][pos.dataIndex];
-        if (arr && arr[pos.subIndex] !== undefined) return arr[pos.subIndex];
-        if (arr && arr[0] !== undefined) return arr[0];
+        if (arr && arr[pos.subIndex] !== undefined) return normalizeParamValue(key, arr[pos.subIndex]);
+        if (arr && arr[0] !== undefined) return normalizeParamValue(key, arr[0]);
       }
       const own = ring[key] && ring[key][dataIndex];
       const value = own && own[subIndex] !== undefined ? own[subIndex] : own && own[0];
-      return value !== undefined ? value : paramDefault(key);
+      return value !== undefined ? normalizeParamValue(key, value) : paramDefault(key);
     }
 
     function writeEffectiveRingParam(ring, key, dataIndex, subIndex, value) {
@@ -1173,26 +1223,35 @@
       for (const ring of rings) {
         const state = ringStates.get(ring.id);
         const n = ring.numCells;
+        const cellDuration = getCellDuration(ring);
+        if (!Number.isFinite(cellDuration) || cellDuration <= 0) {
+          state.nextNoteTime = now + 0.1;
+          continue;
+        }
 
-        while (state.nextNoteTime < now + scheduleAheadTime) {
+        const phaseOffset = rotationFraction(ring) * cellDuration;
+        while (state.nextNoteTime - phaseOffset < now + scheduleAheadTime) {
           const dataIndex = rotationDataIndex(ring, state.schedCell);
           const subCount = ring.subdivisions[dataIndex] || 1;
-          const subDur = getCellDuration(ring) / subCount;
-          const event = {
-            ring, state, time: state.nextNoteTime, cell: state.schedCell,
-            subcell: state.schedSubcell, dataIndex, subDur, triggered: false
-          };
-          events.push(event);
+          const subDur = cellDuration / subCount;
+          const eventTime = state.nextNoteTime - phaseOffset;
+          if (eventTime >= now) {
+            const event = {
+              ring, state, time: eventTime, cell: state.schedCell,
+              subcell: state.schedSubcell, dataIndex, subDur, triggered: false
+            };
+            events.push(event);
 
-          const timeoutId = setTimeout(() => {
-            displayTimeouts.delete(timeoutId);
-            if (!isPlaying) return;
-            state.dispCell = event.cell;
-            state.dispSubcell = event.subcell;
-            state.dispTriggered = event.triggered;
-            draw();
-          }, (event.time - now) * 1000);
-          displayTimeouts.add(timeoutId);
+            const timeoutId = setTimeout(() => {
+              displayTimeouts.delete(timeoutId);
+              if (!isPlaying) return;
+              state.dispCell = event.cell;
+              state.dispSubcell = event.subcell;
+              state.dispTriggered = event.triggered;
+              draw();
+            }, (event.time - now) * 1000);
+            displayTimeouts.add(timeoutId);
+          }
 
           state.nextNoteTime += subDur;
 
@@ -1259,7 +1318,7 @@
         state.dispSubcell = 0;
         state.dispTriggered = false;
         state.lastEvent = null;
-        state.nextNoteTime = now + 0.1;
+        state.nextNoteTime = initialNoteTime(ring, now);
       }
 
       schedulerTimer = setInterval(scheduler, lookahead);
@@ -1505,7 +1564,7 @@
       const ring = rings.find(r => r.id === selectedRingId);
       if (!ring) return;
       ring.snap = ring.snap === false;
-      if (ring.snap) ring.rotation = Math.round(ring.rotation);
+      if (ring.snap) setRingRotation(ring, ring.rotation);
       updatePanels();
       draw();
       saveState();
@@ -1631,9 +1690,11 @@
       const ring = linked || active;
       const n = ring.numCells;
       const total = ring.subdivisions.reduce((a, b) => a + b, 0);
-      const totalGap = (total - n) + (n - 1) * 4;
-      const availableWidth = STRIP_W - totalGap;
-      if (availableWidth <= 0) return null;
+      const desiredGapTotal = (total - n) + (n - 1) * 4;
+      const gapScale = desiredGapTotal > 0 ? Math.min(1, (STRIP_W * 0.5) / desiredGapTotal) : 1;
+      const subGap = gapScale;
+      const cellGap = 4 * gapScale;
+      const availableWidth = Math.max(1, STRIP_W - desiredGapTotal * gapScale);
       const cellWidth = availableWidth / n;
       const bars = [];
       let x = STRIP_X;
@@ -1644,9 +1705,10 @@
         if (barW <= 0) return null;
         for (let j = 0; j < subCount; j++) {
           bars.push({ dataIndex, subIndex: j, x, w: barW });
-          x += barW + 1;
+          x += barW;
+          if (j < subCount - 1) x += subGap;
         }
-        x += 3;
+        if (v < n - 1) x += cellGap;
       }
       return { ring, bars, linkedFrom: linked ? active : null };
     }
@@ -1690,8 +1752,9 @@
       const { ring, bars, linkedFrom } = layout;
       const toolKey = DRAW_TOOL_KEYS[drawTool];
       const linkLabel = linkedFrom ? ` ← ${ringLabel(ring)}` : '';
+      const denseLabel = bars.some(bar => bar.w < 4) ? ' — too dense for inputs' : '';
       ctx.fillStyle = '#8a94a6';
-      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${DRAW_TOOL_LABELS[drawTool]}`, STRIP_X, stripTop + 16);
+      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${DRAW_TOOL_LABELS[drawTool]}${denseLabel}`, STRIP_X, stripTop + 16);
       const barMaxH = stripBarMaxHeight();
       for (const bar of bars) {
         const arr = ring[toolKey][bar.dataIndex];
@@ -1739,7 +1802,12 @@
         container.dataset.signature = '';
         return;
       }
-      container.style.display = 'block';
+      const showInputs = layout.bars.every(bar => bar.w >= 4);
+      container.style.display = showInputs ? 'block' : 'none';
+      if (!showInputs) {
+        container.dataset.signature = '';
+        return;
+      }
       const signature = `${layout.ring.id}/${selectedRingId}/${drawTool}/` + layout.bars.map(bar =>
         `${bar.dataIndex}:${bar.subIndex}:${bar.x.toFixed(2)}:${bar.w.toFixed(2)}`
       ).join('|');
@@ -1921,13 +1989,15 @@
     });
 
     const endCanvasPointer = (e) => {
+      const cancelled = e.type === 'pointercancel';
+      if (cancelled) suppressClick = false;
       if (stripDrag && e.pointerId === stripDrag.pointerId) {
         const moved = stripDrag.moved;
         if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
         canvas.style.touchAction = 'auto';
         stripDrag = null;
         if (moved) {
-          suppressClick = true;
+          suppressClick = !cancelled;
           saveState();
         }
         return;
@@ -1939,7 +2009,7 @@
         canvas.style.touchAction = 'auto';
         canvas.style.cursor = 'pointer';
         if (wasActive) {
-          suppressClick = true;
+          suppressClick = !cancelled;
           saveState();
         }
         return;
@@ -1948,7 +2018,7 @@
       const wasPainting = paintState.painting;
       paintState = null;
       if (wasPainting) {
-        suppressClick = true;
+        suppressClick = !cancelled;
         saveState();
       }
     };
@@ -2020,7 +2090,7 @@
       draw();
     };
 
-    document.getElementById('bpm').onchange = () => { draw(); saveState(); };
+    document.getElementById('bpm').onchange = (e) => { e.target.value = getBPM(); draw(); saveState(); };
     document.getElementById('bpm').oninput = draw;
     document.getElementById('ring-scale').onchange = () => { applyLayout(); saveState(); };
     document.getElementById('ring-scale').oninput = applyLayout;
