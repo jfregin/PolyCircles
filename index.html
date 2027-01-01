@@ -53,6 +53,8 @@
     }
     .view-toggle:hover { background: #3a4a6a; }
     .view-toggle svg { display: block; }
+    .draw-tool { top: auto; bottom: 28px; }
+    #ring-title { cursor: text; }
     .side-panel {
       width: 200px;
       display: flex;
@@ -134,6 +136,7 @@
           <line x1="2" y1="11" x2="14" y2="11" stroke="currentColor" stroke-width="1.5"/>
         </svg>
       </button>
+      <button id="draw-tool" class="view-toggle draw-tool" title="Switch between velocity and gate drawing">Velocity</button>
     </div>
 
     <div class="side-panel">
@@ -157,11 +160,10 @@
         </div>
         <div class="button-row">
           <button id="toggle">▶ Start</button>
-          <button id="draw-tool">Draw: Velocity</button>
         </div>
       </div>
       <div class="panel-section" id="ring-panel">
-        <h3 id="ring-title">Ring</h3>
+        <h3 id="ring-title" contenteditable="true" spellcheck="false" title="Click to rename">Ring</h3>
         <div class="form-grid">
           <div class="field">
             <label>Cells</label>
@@ -182,10 +184,6 @@
           <div class="field">
             <label>MIDI Ch</label>
             <input type="number" id="ring-midi-channel" value="1" min="1" max="16" step="1">
-          </div>
-          <div class="field field-full">
-            <label>Name</label>
-            <input type="text" id="ring-name" value="" placeholder="Ring">
           </div>
         </div>
         <div class="button-row">
@@ -227,8 +225,9 @@
     and cell rotation. Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
-    In row view, drag vertically on cells to draw velocity or gate bars (Draw button switches).
-    Ring names appear in the ring panel and as row labels.
+    In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate
+    (button at the bottom right switches); click a bar to select that subcell.
+    Click the ring title to rename a ring; names also appear as row labels.
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
@@ -259,6 +258,11 @@
     const ROW_GAP = 12;
     const ADD_BUTTON_X = 26;
     const ADD_BUTTON_Y = 26;
+    const STRIP_TOP = 404;
+    const STRIP_X = 12;
+    const STRIP_W = 376;
+    const STRIP_BAR_BOTTOM = 490;
+    const STRIP_BAR_MAX_H = 60;
     const DEFAULT_NOTE = 'C4';
     const DEFAULT_VELOCITY = 100;
 
@@ -709,6 +713,7 @@
       } else {
         drawCircular();
       }
+      drawStrip();
       drawAddButton();
     }
 
@@ -747,26 +752,6 @@
       ctx.lineWidth = BORDER_WIDTH * 2;
       ctx.strokeStyle = borderColor;
       ctx.stroke();
-    }
-
-    function drawRowToolBar(ring, seg, x, y, w, h) {
-      let value;
-      let color;
-      if (drawTool === 'velocity') {
-        const cellVel = ring.velocities[seg.dataIndex];
-        value = (cellVel && cellVel[seg.subIndex] !== undefined) ? cellVel[seg.subIndex] : DEFAULT_VELOCITY;
-        color = ring.color;
-      } else {
-        const cellGate = ring.gates[seg.dataIndex];
-        value = (cellGate && cellGate[seg.subIndex] !== undefined) ? cellGate[seg.subIndex] : 100;
-        color = '#4ecdc4';
-      }
-      const maxValue = drawTool === 'velocity' ? 127 : 100;
-      const barH = (Math.min(value, maxValue) / maxValue) * h;
-      ctx.globalAlpha = 0.45;
-      ctx.fillStyle = color;
-      ctx.fillRect(x + 1, y + h - barH, Math.max(0, w - 2), barH);
-      ctx.globalAlpha = 1;
     }
 
     // Rows are displayed with the largest radius on top, so ArrowUp/Down
@@ -809,7 +794,6 @@
           if (w <= 0) continue;
           const [borderColor, fillColor] = getSegmentColors(seg);
           drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
-          drawRowToolBar(ring, seg, subX, y + 3, w, cellH);
         }
       });
     }
@@ -1020,8 +1004,6 @@
 
       ringPanel.classList.add('visible');
       document.getElementById('ring-title').textContent = ringLabel(ring);
-      document.getElementById('ring-name').value = ring.name || '';
-      document.getElementById('ring-name').placeholder = `Ring ${ring.id}`;
       document.getElementById('ring-title').style.color = ring.color;
       document.getElementById('ring-cells').value = ring.numCells;
       document.getElementById('ring-cycle').value = ring.cycleBeats;
@@ -1130,16 +1112,15 @@
         saveState();
       }
     };
-    document.getElementById('ring-name').onchange = (e) => {
+    document.getElementById('ring-title').addEventListener('blur', (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
-      if (ring) {
-        ring.name = e.target.value.trim();
-        e.target.value = ring.name;
-        updatePanels();
-        draw();
-        saveState();
-      }
-    };
+      if (!ring) return;
+      const name = e.target.textContent.trim();
+      ring.name = name === `Ring ${ring.id}` ? '' : name;
+      updatePanels();
+      draw();
+      saveState();
+    });
     document.getElementById('cell-note').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
@@ -1257,35 +1238,72 @@
       selectedSubcellIndex = Math.max(0, Math.min(subCount - 1, subPos));
     }
 
-    function rowSegmentAt(x, y) {
-      if (rings.length === 0) return null;
-      const orderedRings = getRowsOrderedRings();
-      const rowPitch = RING_THICKNESS + ROW_GAP;
-      const rowIndex = Math.floor((y - ROW_TOP) / rowPitch);
-      const ring = orderedRings[rowIndex];
+    function stripLayout() {
+      const ring = rings.find(r => r.id === selectedRingId);
       if (!ring) return null;
-      const rowTop = ROW_TOP + rowIndex * rowPitch;
-      if (y < rowTop || y > rowTop + RING_THICKNESS) return null;
-      const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
-      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
-      const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
-      const relX = x - ROW_MARGIN_X;
-      if (relX < 0 || relX > spanW) return null;
       const n = ring.numCells;
-      const cellW = spanW / n;
-      const visualPos = Math.min(n - 1, Math.floor(relX / cellW));
-      const dataIndex = ((visualPos + ring.rotation) % n + n) % n;
-      const subCount = ring.subdivisions[dataIndex];
-      const subW = (cellW - CELL_GAP_PX) / subCount;
-      const relCellX = relX - visualPos * cellW - CELL_GAP_PX / 2;
-      const subIndex = Math.max(0, Math.min(subCount - 1, Math.floor(relCellX / subW)));
-      const cellH = RING_THICKNESS - 6;
-      const frac = (rowTop + 3 + cellH - y) / cellH;
-      return { ring, dataIndex, subIndex, subCount, frac };
+      const total = ring.subdivisions.reduce((a, b) => a + b, 0);
+      const totalGap = (total - n) + (n - 1) * 4;
+      const barW = (STRIP_W - totalGap) / total;
+      if (barW <= 0) return null;
+      const bars = [];
+      let x = STRIP_X;
+      for (let v = 0; v < n; v++) {
+        const dataIndex = ((v + ring.rotation) % n + n) % n;
+        const subCount = ring.subdivisions[dataIndex];
+        for (let j = 0; j < subCount; j++) {
+          bars.push({ dataIndex, subIndex: j, x, w: barW });
+          x += barW + 1;
+        }
+        x += 3;
+      }
+      return { ring, bars };
     }
 
-    function paintAt(x, y) {
-      const target = rowSegmentAt(x, y);
+    function drawStrip() {
+      ctx.fillStyle = '#16213e';
+      ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
+      ctx.strokeStyle = '#0f3460';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, STRIP_TOP);
+      ctx.lineTo(canvas.width, STRIP_TOP);
+      ctx.stroke();
+      ctx.font = '9px sans-serif';
+      ctx.textAlign = 'left';
+      const layout = stripLayout();
+      if (!layout) {
+        ctx.fillStyle = '#4a5a7a';
+        ctx.fillText('Select a ring to draw velocity or gate', STRIP_X, STRIP_TOP + 16);
+        return;
+      }
+      const { ring, bars } = layout;
+      ctx.fillStyle = '#8a94a6';
+      ctx.fillText(`${ringLabel(ring)} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
+      for (const bar of bars) {
+        const arr = drawTool === 'velocity' ? ring.velocities[bar.dataIndex] : ring.gates[bar.dataIndex];
+        const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
+        const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
+        const maxValue = drawTool === 'velocity' ? 127 : 100;
+        const barH = (Math.min(value, maxValue) / maxValue) * STRIP_BAR_MAX_H;
+        ctx.globalAlpha = 0.6;
+        ctx.fillStyle = drawTool === 'velocity' ? ring.color : '#4ecdc4';
+        ctx.fillRect(bar.x, STRIP_BAR_BOTTOM - barH, bar.w, barH);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    function stripBarAt(x, y) {
+      const layout = stripLayout();
+      if (!layout || y < STRIP_TOP) return null;
+      const bar = layout.bars.find(b => x >= b.x && x <= b.x + b.w);
+      if (!bar) return null;
+      const frac = (STRIP_BAR_BOTTOM - y) / STRIP_BAR_MAX_H;
+      return { ring: layout.ring, dataIndex: bar.dataIndex, subIndex: bar.subIndex, frac };
+    }
+
+    function paintAtStrip(x, y) {
+      const target = stripBarAt(x, y);
       if (!target) return;
       const { ring, dataIndex, subIndex, frac } = target;
       if (drawTool === 'velocity') {
@@ -1295,7 +1313,7 @@
       } else {
         if (!ring.gates[dataIndex]) ring.gates[dataIndex] = [100];
         while (ring.gates[dataIndex].length <= subIndex) ring.gates[dataIndex].push(100);
-        ring.gates[dataIndex][subIndex] = Math.max(1, Math.min(200, Math.round(frac * 100)));
+        ring.gates[dataIndex][subIndex] = Math.max(1, Math.min(100, Math.round(frac * 100)));
       }
       updatePanels();
       draw();
@@ -1304,20 +1322,20 @@
     canvas.addEventListener('pointerdown', (e) => {
       const rect = canvas.getBoundingClientRect();
       suppressClick = false;
-      paintState = { startX: e.clientX - rect.left, startY: e.clientY - rect.top, painting: false };
+      const y = e.clientY - rect.top;
+      paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: y >= STRIP_TOP };
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (!paintState) return;
+      if (!paintState || !paintState.inStrip) return;
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       if (!paintState.painting) {
-        if (viewMode !== 'rows') return;
         if (Math.hypot(x - paintState.startX, y - paintState.startY) < 4) return;
         paintState.painting = true;
       }
-      paintAt(x, y);
+      paintAtStrip(x, y);
     });
 
     window.addEventListener('pointerup', () => {
@@ -1344,6 +1362,18 @@
       if (Math.hypot(x - bx, y - by) <= ADD_BUTTON_HIT_RADIUS) {
         flashAddButton();
         addRing();
+        return;
+      }
+
+      if (y >= STRIP_TOP) {
+        const target = stripBarAt(x, y);
+        if (target) {
+          selectedRingId = target.ring.id;
+          selectedCellIndex = target.dataIndex;
+          selectedSubcellIndex = target.subIndex;
+          updatePanels();
+          draw();
+        }
         return;
       }
 
@@ -1399,7 +1429,8 @@
       document.getElementById('view-toggle').title = viewMode === 'circular' ? 'Switch to row view' : 'Switch to circle view';
     }
     function updateDrawToolButton() {
-      document.getElementById('draw-tool').textContent = drawTool === 'velocity' ? 'Draw: Velocity' : 'Draw: Gate';
+      document.getElementById('draw-tool').textContent = drawTool === 'velocity' ? 'Velocity' : 'Gate';
+      document.getElementById('draw-tool').title = 'Switch between velocity and gate drawing';
     }
     document.getElementById('draw-tool').onclick = () => {
       drawTool = drawTool === 'velocity' ? 'gate' : 'velocity';
@@ -1421,7 +1452,7 @@
     document.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
       const key = e.key;
-      const isField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      const isField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
 
       if (key === 'Enter' && isField) {
         e.preventDefault();
