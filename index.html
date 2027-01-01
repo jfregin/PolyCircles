@@ -334,7 +334,7 @@
     Click the ring title to rename a ring; names also appear as row labels.
     The top modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
     following their playheads; the strip shows the linked ring's pattern as "Target ← Source".
-    Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
+    Hotkeys: Space = play/stop, A = add ring (or click the ⊕ in the top-left corner),
     M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
@@ -2311,7 +2311,7 @@
       saveState();
     };
 
-    // Hotkeys: A = add ring, M = mute, X = modulation matrix, S = solo, Backspace = remove, R = rotate (Shift+R = reverse),
+    // Hotkeys: Space = play/stop, A = add ring, M = mute, X = modulation matrix, S = solo, Backspace = remove, R = rotate (Shift+R = reverse),
     // 1-9 = set cell count, +/- = subcells of selected cell,
     // Arrows: left/right = traverse subcells/cells, up/down = rings by radius
     // (ignored while typing in inputs)
@@ -2338,6 +2338,13 @@
       }
 
       if (isField) return;
+
+      if (key === ' ') {
+        e.preventDefault();
+        if (isPlaying) stop();
+        else start();
+        return;
+      }
 
       if (lower === 'z' && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
