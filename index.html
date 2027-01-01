@@ -883,17 +883,24 @@
       ctx.stroke();
     }
 
-    function playClick(time, freq, velocity) {
+    function playClick(time, freq, velocity, gatePct = 100, subDur = 0.1) {
       const osc = audioContext.createOscillator();
       const gain = audioContext.createGain();
       osc.connect(gain);
       gain.connect(audioContext.destination);
       osc.frequency.value = freq;
-      osc.type = 'square';
-      gain.gain.setValueAtTime(0.2 * (velocity / 127), time);
-      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+      osc.type = 'sine';
+      const volume = 0.2 * (velocity / 127);
+      const gateDuration = Math.max(0.0001, (gatePct / 100) * subDur);
+      const attack = Math.min(0.005, gateDuration / 3);
+      const release = Math.min(0.03, gateDuration / 3);
+      const releaseStart = time + gateDuration;
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.exponentialRampToValueAtTime(volume, time + attack);
+      gain.gain.setValueAtTime(volume, releaseStart);
+      gain.gain.exponentialRampToValueAtTime(0.001, releaseStart + release);
       osc.start(time);
-      osc.stop(time + 0.03);
+      osc.stop(releaseStart + release + 0.01);
     }
 
     async function setupMidi() {
@@ -1068,7 +1075,7 @@
             if (midiOutput) {
               sendMidiNote(event.ring.midiChannel, note, event.time, velocity, gatePct, event.subDur);
             } else {
-              playClick(event.time, noteToFreq(note), velocity);
+              playClick(event.time, noteToFreq(note), velocity, gatePct, event.subDur);
             }
           }
         }
@@ -1415,18 +1422,24 @@
       return { ring, bars, linkedFrom: linked ? active : null };
     }
 
+    function stripLineY() {
+      return stripVisible ? STRIP_TOP : STRIP_BAR_BOTTOM;
+    }
+
     function drawStrip() {
       if (stripVisible) {
         ctx.fillStyle = '#16213e';
         ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
       }
+      const lineY = stripLineY();
+      const lineEnd = stripVisible ? canvas.width : STRIP_X + STRIP_W;
       ctx.strokeStyle = '#0f3460';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(0, STRIP_TOP);
-      ctx.lineTo(centerX - STRIP_ARROW_GAP, STRIP_TOP);
-      ctx.moveTo(centerX + STRIP_ARROW_GAP, STRIP_TOP);
-      ctx.lineTo(canvas.width, STRIP_TOP);
+      ctx.moveTo(0, lineY);
+      ctx.lineTo(centerX - STRIP_ARROW_GAP, lineY);
+      ctx.moveTo(centerX + STRIP_ARROW_GAP, lineY);
+      ctx.lineTo(lineEnd, lineY);
       ctx.stroke();
       if (!stripVisible) return;
       ctx.font = '9px sans-serif';
@@ -1597,6 +1610,7 @@
       const arrow = document.getElementById('strip-arrow');
       arrow.textContent = stripVisible ? '▼' : '▲';
       arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
+      arrow.style.top = `${20 + stripLineY()}px`;
     }
     function setDrawTool(tool) {
       if (stripVisible && drawTool === tool) {
