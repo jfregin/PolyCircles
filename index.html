@@ -54,6 +54,7 @@
     .view-toggle:hover { background: #3a4a6a; }
     .view-toggle svg { display: block; }
     .draw-tool { top: auto; bottom: 28px; }
+    .strip-arrow { top: auto; bottom: 28px; right: 105px; left: auto; padding: 4px 8px; }
     #ring-title { cursor: text; }
     .side-panel {
       width: 200px;
@@ -136,7 +137,8 @@
           <line x1="2" y1="11" x2="14" y2="11" stroke="currentColor" stroke-width="1.5"/>
         </svg>
       </button>
-      <button id="draw-tool" class="view-toggle draw-tool" title="Switch between velocity and gate drawing">Velocity</button>
+      <button id="strip-arrow" class="view-toggle strip-arrow" title="Hide bars">▼</button>
+      <button id="draw-tool" class="view-toggle draw-tool" title="Switch to gate drawing">Gate</button>
     </div>
 
     <div class="side-panel">
@@ -225,8 +227,9 @@
     and cell rotation. Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
-    In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate
-    (button at the bottom right switches); click a bar to select that subcell.
+    In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate;
+    click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
+    the arrow at the bottom right also hides/shows the strip.
     Click the ring title to rename a ring; names also appear as row labels.
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
@@ -260,7 +263,7 @@
     const ADD_BUTTON_Y = 26;
     const STRIP_TOP = 404;
     const STRIP_X = 12;
-    const STRIP_W = 376;
+    const STRIP_W = 330;
     const STRIP_BAR_BOTTOM = 490;
     const STRIP_BAR_MAX_H = 60;
     const DEFAULT_NOTE = 'C4';
@@ -278,6 +281,7 @@
     let soloRingId = null;
     let viewMode = 'circular';
     let drawTool = 'velocity';
+    let stripVisible = true;
     let paintState = null;
     let suppressClick = false;
 
@@ -373,6 +377,7 @@
           ringScale: document.getElementById('ring-scale').value,
           view: viewMode,
           drawTool: drawTool,
+          stripVisible: stripVisible,
           midiOutputId: preferredMidiOutputId
         }
       };
@@ -409,6 +414,7 @@
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
           if (state.globals.drawTool === 'velocity' || state.globals.drawTool === 'gate') drawTool = state.globals.drawTool;
+          if (typeof state.globals.stripVisible === 'boolean') stripVisible = state.globals.stripVisible;
         }
 
         for (const ring of rings) {
@@ -1261,6 +1267,7 @@
     }
 
     function drawStrip() {
+      if (!stripVisible) return;
       ctx.fillStyle = '#16213e';
       ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
       ctx.strokeStyle = '#0f3460';
@@ -1323,7 +1330,7 @@
       const rect = canvas.getBoundingClientRect();
       suppressClick = false;
       const y = e.clientY - rect.top;
-      paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: y >= STRIP_TOP };
+      paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: stripVisible && y >= STRIP_TOP };
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -1365,7 +1372,7 @@
         return;
       }
 
-      if (y >= STRIP_TOP) {
+      if (stripVisible && y >= STRIP_TOP) {
         const target = stripBarAt(x, y);
         if (target) {
           selectedRingId = target.ring.id;
@@ -1429,15 +1436,43 @@
       document.getElementById('view-toggle').title = viewMode === 'circular' ? 'Switch to row view' : 'Switch to circle view';
     }
     function updateDrawToolButton() {
-      document.getElementById('draw-tool').textContent = drawTool === 'velocity' ? 'Velocity' : 'Gate';
-      document.getElementById('draw-tool').title = 'Switch between velocity and gate drawing';
+      const other = drawTool === 'velocity' ? 'gate' : 'velocity';
+      const btn = document.getElementById('draw-tool');
+      btn.textContent = other === 'velocity' ? 'Velocity' : 'Gate';
+      btn.title = `Switch to ${other} drawing`;
+    }
+    function updateStripVisibility() {
+      const arrow = document.getElementById('strip-arrow');
+      arrow.textContent = stripVisible ? '▼' : '▲';
+      arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
+    }
+    function setDrawTool(tool) {
+      if (stripVisible && drawTool === tool) {
+        stripVisible = false;
+      } else {
+        drawTool = tool;
+        stripVisible = true;
+      }
+      updateDrawToolButton();
+      updateStripVisibility();
+      draw();
+      saveState();
+    }
+    function toggleStrip() {
+      stripVisible = !stripVisible;
+      updateStripVisibility();
+      draw();
+      saveState();
     }
     document.getElementById('draw-tool').onclick = () => {
       drawTool = drawTool === 'velocity' ? 'gate' : 'velocity';
+      stripVisible = true;
       updateDrawToolButton();
+      updateStripVisibility();
       draw();
       saveState();
     };
+    document.getElementById('strip-arrow').onclick = toggleStrip;
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
       updateViewToggle();
@@ -1471,6 +1506,11 @@
       }
 
       if (isField) return;
+
+      if (key === 'v' || key === 'V' || key === 'g' || key === 'G') {
+        setDrawTool(key.toLowerCase() === 'v' ? 'velocity' : 'gate');
+        return;
+      }
 
       if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
         e.preventDefault();
@@ -1592,6 +1632,7 @@
     }
     updateViewToggle();
     updateDrawToolButton();
+    updateStripVisibility();
     setupMidi();
   </script>
 </body>
