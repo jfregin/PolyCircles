@@ -152,6 +152,11 @@
         <svg id="icon-gate" width="18" height="16" viewBox="0 0 18 16" aria-hidden="true">
           <path d="M2 13V3h7v10h7" fill="none" stroke="currentColor" stroke-width="1.5"/>
         </svg>
+        <svg id="icon-probability" width="18" height="16" viewBox="0 0 18 16" style="display: none" aria-hidden="true">
+          <circle cx="5" cy="4" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="13" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <path d="M4 14L14 2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
       </button>
     </div>
 
@@ -259,8 +264,8 @@
     and cell rotation. Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
-    In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate;
-    click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
+    In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or probability;
+    click a bar to select that subcell. V = velocity bars, G = gate bars, C = probability bars (same key again hides);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
@@ -308,6 +313,9 @@
     const DEFAULT_VELOCITY = 100;
 
     const COLORS = ['#e94560', '#0f9960', '#f5a623', '#7b68ee', '#ff6b8a', '#4ecdc4', '#ff9f43', '#54a0ff'];
+    const DRAW_TOOLS = ['velocity', 'gate', 'probability'];
+    const DRAW_TOOL_KEYS = { velocity: 'velocities', gate: 'gates', probability: 'probabilities' };
+    const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Probability' };
 
     const NOTE_OFFSETS = { C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4, F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11 };
 
@@ -466,7 +474,7 @@
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
-          if (state.globals.drawTool === 'velocity' || state.globals.drawTool === 'gate') drawTool = state.globals.drawTool;
+          if (DRAW_TOOLS.includes(state.globals.drawTool)) drawTool = state.globals.drawTool;
           if (typeof state.globals.stripVisible === 'boolean') stripVisible = state.globals.stripVisible;
           if (typeof state.globals.stripTop === 'number' && Number.isFinite(state.globals.stripTop)) {
             stripTop = clampStripTop(state.globals.stripTop);
@@ -1444,21 +1452,24 @@
     function stripLayout() {
       const active = rings.find(r => r.id === selectedRingId);
       if (!active) return null;
-      const toolKey = drawTool === 'velocity' ? 'velocities' : 'gates';
-      const sourceId = paramSourceId(active, toolKey);
+      const toolKey = DRAW_TOOL_KEYS[drawTool];
+      const sourceId = toolKey === 'probabilities' ? null : paramSourceId(active, toolKey);
       const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
       const linked = source && source.id !== active.id ? source : null;
       const ring = linked || active;
       const n = ring.numCells;
       const total = ring.subdivisions.reduce((a, b) => a + b, 0);
       const totalGap = (total - n) + (n - 1) * 4;
-      const barW = (STRIP_W - totalGap) / total;
-      if (barW <= 0) return null;
+      const availableWidth = STRIP_W - totalGap;
+      if (availableWidth <= 0) return null;
+      const cellWidth = availableWidth / n;
       const bars = [];
       let x = STRIP_X;
       for (let v = 0; v < n; v++) {
         const dataIndex = ((v + ring.rotation) % n + n) % n;
-        const subCount = ring.subdivisions[dataIndex];
+        const subCount = ring.subdivisions[dataIndex] || 1;
+        const barW = cellWidth / subCount;
+        if (barW <= 0) return null;
         for (let j = 0; j < subCount; j++) {
           bars.push({ dataIndex, subIndex: j, x, w: barW });
           x += barW + 1;
@@ -1501,22 +1512,23 @@
       const layout = stripLayout();
       if (!layout) {
         ctx.fillStyle = '#4a5a7a';
-        ctx.fillText('Select a ring to draw velocity or gate', STRIP_X, stripTop + 16);
+        ctx.fillText('Select a ring to draw velocity, gate, or probability', STRIP_X, stripTop + 16);
         return;
       }
       const { ring, bars, linkedFrom } = layout;
+      const toolKey = DRAW_TOOL_KEYS[drawTool];
       const linkLabel = linkedFrom ? ` ← ${ringLabel(ring)}` : '';
       ctx.fillStyle = '#8a94a6';
-      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, stripTop + 16);
+      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${DRAW_TOOL_LABELS[drawTool]}`, STRIP_X, stripTop + 16);
       const barMaxH = stripBarMaxHeight();
       for (const bar of bars) {
-        const arr = drawTool === 'velocity' ? ring.velocities[bar.dataIndex] : ring.gates[bar.dataIndex];
+        const arr = ring[toolKey][bar.dataIndex];
         const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
         const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
         const maxValue = drawTool === 'velocity' ? 127 : 100;
         const barH = (Math.min(value, maxValue) / maxValue) * barMaxH;
         ctx.globalAlpha = 0.6;
-        ctx.fillStyle = drawTool === 'velocity' ? ring.color : '#4ecdc4';
+        ctx.fillStyle = drawTool === 'velocity' ? ring.color : drawTool === 'gate' ? '#4ecdc4' : '#f5a623';
         ctx.fillRect(bar.x, STRIP_BAR_BOTTOM - barH, bar.w, barH);
         ctx.globalAlpha = 1;
       }
@@ -1535,9 +1547,10 @@
       const target = stripBarAt(x, y);
       if (!target) return;
       const { ring, dataIndex, subIndex, frac } = target;
-      const key = drawTool === 'velocity' ? 'velocities' : 'gates';
+      const key = DRAW_TOOL_KEYS[drawTool];
       const maxValue = key === 'velocities' ? 127 : 100;
-      const value = Math.max(1, Math.min(maxValue, Math.round(frac * maxValue)));
+      const minValue = key === 'probabilities' ? 0 : 1;
+      const value = Math.max(minValue, Math.min(maxValue, Math.round(frac * maxValue)));
       if (!ring[key][dataIndex]) ring[key][dataIndex] = [paramDefault(key)];
       const arr = ring[key][dataIndex];
       while (arr.length <= subIndex) arr.push(arr[0] !== undefined ? arr[0] : paramDefault(key));
@@ -1707,13 +1720,18 @@
       document.getElementById('icon-rows').style.display = viewMode === 'circular' ? '' : 'none';
       document.getElementById('view-toggle').title = viewMode === 'circular' ? 'Switch to row view' : 'Switch to circle view';
     }
+    function nextDrawTool() {
+      return DRAW_TOOLS[(DRAW_TOOLS.indexOf(drawTool) + 1) % DRAW_TOOLS.length];
+    }
     function updateDrawToolButton() {
-      const other = drawTool === 'velocity' ? 'gate' : 'velocity';
+      const other = nextDrawTool();
       const btn = document.getElementById('draw-tool');
-      document.getElementById('icon-velocity').style.display = other === 'velocity' ? '' : 'none';
-      document.getElementById('icon-gate').style.display = other === 'gate' ? '' : 'none';
-      btn.title = `Switch to ${other} drawing`;
-      btn.setAttribute('aria-label', `Switch to ${other} drawing`);
+      for (const tool of DRAW_TOOLS) {
+        document.getElementById(`icon-${tool}`).style.display = tool === other ? '' : 'none';
+      }
+      const title = other === 'probability' ? 'Switch to probability' : `Switch to ${other} drawing`;
+      btn.title = title;
+      btn.setAttribute('aria-label', title);
     }
     function updateStripVisibility() {
       const arrow = document.getElementById('strip-arrow');
@@ -1744,7 +1762,7 @@
       saveState();
     }
     document.getElementById('draw-tool').onclick = () => {
-      drawTool = drawTool === 'velocity' ? 'gate' : 'velocity';
+      drawTool = nextDrawTool();
       stripVisible = true;
       updateDrawToolButton();
       updateStripVisibility();
@@ -1787,10 +1805,11 @@
 
       if (isField) return;
 
-      if (lower === 'v' || lower === 'g') {
+      if (lower === 'v' || lower === 'g' || lower === 'c') {
         const hadRing = rings.some(r => r.id === selectedRingId);
         ensureRingSelection();
-        setDrawTool(lower === 'v' ? 'velocity' : 'gate', !hadRing);
+        const tool = lower === 'v' ? 'velocity' : lower === 'g' ? 'gate' : 'probability';
+        setDrawTool(tool, !hadRing);
         return;
       }
 
