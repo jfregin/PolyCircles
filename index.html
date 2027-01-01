@@ -890,9 +890,7 @@
           selectedCellIndex = 0;
           selectedSubcellIndex = 0;
         } else {
-          selectedRingId = null;
-          selectedCellIndex = null;
-          selectedSubcellIndex = null;
+          clearSelection();
         }
       }
       if (soloRingId === id) {
@@ -1867,6 +1865,16 @@
       return (ring.cycleBeats / maxCycle) * (CANVAS_WIDTH - 2 * ROW_MARGIN_X) / ring.numCells;
     }
 
+    function clearSelection() {
+      selectedRingId = null;
+      selectedCellIndex = null;
+      selectedSubcellIndex = null;
+      const wasVisible = stripVisible;
+      stripVisible = false;
+      updateStripVisibility();
+      if (wasVisible) saveState(false);
+    }
+
     function handleRowClick(x, y) {
       const orderedRings = getRowsOrderedRings();
       const rowPitch = getRowPitch();
@@ -1874,9 +1882,7 @@
       const ring = orderedRings[rowIndex];
 
       if (!ring || y < ROW_TOP || y > ROW_TOP + rowIndex * rowPitch + RING_THICKNESS) {
-        selectedRingId = null;
-        selectedCellIndex = null;
-        selectedSubcellIndex = null;
+        clearSelection();
         return;
       }
 
@@ -2316,9 +2322,7 @@
         const subPos = Math.floor((angle - cellStartAngle) / subAngle) % subCount;
         selectedSubcellIndex = Math.max(0, Math.min(subCount - 1, subPos));
       } else {
-        selectedRingId = null;
-        selectedCellIndex = null;
-        selectedSubcellIndex = null;
+        clearSelection();
       }
       updatePanels();
       draw();
@@ -2425,9 +2429,7 @@
 
       if (key === 'Escape') {
         if (isField) e.target.blur();
-        selectedRingId = null;
-        selectedCellIndex = null;
-        selectedSubcellIndex = null;
+        clearSelection();
         updatePanels();
         draw();
         return;
