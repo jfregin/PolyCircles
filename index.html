@@ -248,6 +248,10 @@
             <label>Ring Scale</label>
             <input type="number" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
           </div>
+          <div class="field">
+            <label>Ring Width</label>
+            <input type="number" id="ring-width" value="1.0" min="0.2" max="2.0" step="0.1">
+          </div>
           <div class="field field-full">
             <label>MIDI Output</label>
             <select id="midi-output">
@@ -476,6 +480,7 @@
         globals: {
           bpm: document.getElementById('bpm').value,
           ringScale: document.getElementById('ring-scale').value,
+          ringWidth: document.getElementById('ring-width').value,
           view: viewMode,
           modMatrixVisible: modMatrixVisible,
           drawTool: drawTool,
@@ -523,6 +528,7 @@
         if (state.globals) {
           if (state.globals.bpm) document.getElementById('bpm').value = state.globals.bpm;
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
+          if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = state.globals.ringWidth;
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (typeof state.globals.modMatrixVisible === 'boolean') modMatrixVisible = state.globals.modMatrixVisible;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
@@ -549,9 +555,17 @@
       return parseFloat(document.getElementById('ring-scale').value) || 1.0;
     }
 
+    function getRingWidth() {
+      return parseFloat(document.getElementById('ring-width').value) || 1.0;
+    }
+
+    function getRowPitch() {
+      return BASE_THICKNESS * getRingScale() + ROW_GAP;
+    }
+
     function applyLayout() {
       const scale = getRingScale();
-      RING_THICKNESS = BASE_THICKNESS * scale;
+      RING_THICKNESS = BASE_THICKNESS * scale * getRingWidth();
       RING_SPACING = BASE_SPACING * scale * SPACING_MULT;
       START_RADIUS = BASE_START_RADIUS * scale;
       assignRadii();
@@ -863,7 +877,7 @@
 
         strokeArc(radius, isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440', RING_THICKNESS);
 
-        const cellThickness = RING_THICKNESS - 6;
+        const cellThickness = Math.max(1, RING_THICKNESS - 6);
 
         for (const seg of computeSegments(ring)) {
           const cellStart = baseAngle + seg.visualCell * cellAngle + halfGap;
@@ -898,10 +912,10 @@
       const orderedRings = getRowsOrderedRings();
       const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
       const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
-      const rowPitch = RING_THICKNESS + ROW_GAP;
-      const cellH = RING_THICKNESS - 6;
+      const rowPitch = getRowPitch();
+      const cellH = Math.max(1, RING_THICKNESS - 6);
 
-      ctx.font = '8px sans-serif';
+      ctx.font = '9px sans-serif';
       ctx.textAlign = 'left';
       orderedRings.forEach((ring, rowIndex) => {
         const y = ROW_TOP + rowIndex * rowPitch;
@@ -910,6 +924,7 @@
         const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
         const cellW = spanW / n;
         const innerW = cellW - CELL_GAP_PX;
+        const cellY = y + Math.min(3, Math.max(0, (RING_THICKNESS - cellH) / 2));
 
         ctx.fillStyle = '#8a94a6';
         ctx.fillText(ringLabel(ring), ROW_MARGIN_X, y - 3);
@@ -926,7 +941,7 @@
           const w = subW - SUBGAP_PX;
           if (w <= 0) continue;
           const [borderColor, fillColor] = getSegmentColors(seg);
-          drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
+          drawRowSegment(subX, cellY, w, cellH, fillColor, borderColor);
         }
       });
     }
@@ -1477,7 +1492,7 @@
 
     function handleRowClick(x, y) {
       const orderedRings = getRowsOrderedRings();
-      const rowPitch = RING_THICKNESS + ROW_GAP;
+      const rowPitch = getRowPitch();
       const rowIndex = Math.floor((y - ROW_TOP) / rowPitch);
       const ring = orderedRings[rowIndex];
 
@@ -1843,6 +1858,8 @@
     document.getElementById('bpm').oninput = draw;
     document.getElementById('ring-scale').onchange = () => { applyLayout(); saveState(); };
     document.getElementById('ring-scale').oninput = applyLayout;
+    document.getElementById('ring-width').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('ring-width').oninput = applyLayout;
     document.getElementById('midi-output').onchange = (e) => {
       preferredMidiOutputId = e.target.value;
       midiOutput = midiAccess && preferredMidiOutputId ? midiAccess.outputs.get(preferredMidiOutputId) || null : null;
