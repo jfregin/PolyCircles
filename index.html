@@ -78,6 +78,39 @@
     .bar-value-input::-webkit-outer-spin-button,
     .bar-value-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .bar-value-input:focus { outline: none; border-color: #e94560; }
+    .mod-matrix-toggle { top: 28px; right: 74px; padding: 6px; }
+    .mod-matrix {
+      width: 500px;
+      max-height: 220px;
+      overflow: auto;
+      margin-top: 8px;
+      padding: 8px;
+      color: #eee;
+      background: #16213e;
+      border: 1px solid #0f3460;
+      border-radius: 4px;
+    }
+    .mod-matrix-title { margin-bottom: 6px; font-size: 0.75em; }
+    .mod-matrix-row {
+      display: grid;
+      grid-template-columns: 90px repeat(4, minmax(0, 1fr));
+      gap: 4px;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .mod-matrix-row.header { color: #888; font-size: 9px; }
+    .mod-matrix-ring-name { overflow: hidden; font-size: 10px; text-overflow: ellipsis; }
+    .mod-matrix-row select {
+      width: 100%;
+      min-width: 0;
+      padding: 3px 2px;
+      color: #eee;
+      background: #1a1a2e;
+      border: 1px solid #0f3460;
+      border-radius: 2px;
+      font-size: 9px;
+    }
+    .mod-matrix-empty { color: #888; font-size: 10px; }
     .draw-tool { top: auto; bottom: 28px; }
     .strip-arrow {
       top: 424px;
@@ -160,6 +193,10 @@
     <div class="canvas-wrap">
       <canvas id="rings" width="500" height="500"></canvas>
       <div id="bar-inputs" class="bar-inputs" style="display: none"></div>
+      <div id="mod-matrix" class="mod-matrix" style="display: none">
+        <div class="mod-matrix-title">Modulation matrix</div>
+        <div id="mod-matrix-rows"></div>
+      </div>
       <button id="view-toggle" class="view-toggle" title="Switch to row view">
         <svg id="icon-circles" width="16" height="16" viewBox="0 0 16 16" style="display: none">
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -168,6 +205,14 @@
         <svg id="icon-rows" width="16" height="16" viewBox="0 0 16 16">
           <line x1="2" y1="5" x2="14" y2="5" stroke="currentColor" stroke-width="1.5"/>
           <line x1="2" y1="11" x2="14" y2="11" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
+      <button id="mod-matrix-toggle" class="view-toggle mod-matrix-toggle" title="Toggle modulation matrix (M)" aria-label="Toggle modulation matrix" aria-expanded="false">
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="2" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <rect x="9" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <rect x="2" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <rect x="9" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
         </svg>
       </button>
       <button id="strip-arrow" class="view-toggle strip-arrow" title="Hide bars">▼</button>
@@ -232,24 +277,6 @@
             <label>MIDI Ch</label>
             <input type="number" id="ring-midi-channel" value="1" min="1" max="16" step="1">
           </div>
-          <div class="field field-full">
-            <label>Notes from</label>
-            <select id="link-notes-from">
-              <option value="">None</option>
-            </select>
-          </div>
-          <div class="field field-full">
-            <label>Velocity from</label>
-            <select id="link-velocity-from">
-              <option value="">None</option>
-            </select>
-          </div>
-          <div class="field field-full">
-            <label>Gate from</label>
-            <select id="link-gate-from">
-              <option value="">None</option>
-            </select>
-          </div>
         </div>
         <div class="button-row">
           <button id="mute-ring" class="mute-btn">Mute</button>
@@ -283,10 +310,10 @@
     V = velocity bars, G = gate bars, C = probability bars (same key again hides);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
-    Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
-    ring, following its playhead; the strip shows the linked ring's pattern as "Target ← Source".
+    The bottom modulation matrix (M) live-links Notes, Velocity, Gates, and Chance from other rings,
+    following their playheads; the strip shows the linked ring's pattern as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
-    M = mute, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
+    M = modulation matrix, Shift+M = mute, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
     All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
@@ -342,6 +369,7 @@
     let ringCounter = 0;
     let soloRingId = null;
     let viewMode = 'circular';
+    let modMatrixVisible = false;
     let drawTool = 'velocity';
     let stripVisible = true;
     let stripTop = STRIP_TOP;
@@ -435,7 +463,8 @@
           midiChannel: r.midiChannel,
           noteSourceId: r.noteSourceId,
           velocitySourceId: r.velocitySourceId,
-          gateSourceId: r.gateSourceId
+          gateSourceId: r.gateSourceId,
+          probabilitySourceId: r.probabilitySourceId
         })),
         ringCounter,
         soloRingId,
@@ -443,6 +472,7 @@
           bpm: document.getElementById('bpm').value,
           ringScale: document.getElementById('ring-scale').value,
           view: viewMode,
+          modMatrixVisible: modMatrixVisible,
           drawTool: drawTool,
           stripVisible: stripVisible,
           stripTop: stripTop,
@@ -478,6 +508,7 @@
           if (ring.noteSourceId === undefined) ring.noteSourceId = legacySource !== null && ring.linkNotes !== false ? legacySource : null;
           if (ring.velocitySourceId === undefined) ring.velocitySourceId = legacySource !== null && ring.linkVelocity !== false ? legacySource : null;
           if (ring.gateSourceId === undefined) ring.gateSourceId = legacySource !== null && ring.linkGate !== false ? legacySource : null;
+          if (ring.probabilitySourceId === undefined) ring.probabilitySourceId = null;
           delete ring.linkSourceId;
           delete ring.linkNotes;
           delete ring.linkVelocity;
@@ -488,6 +519,7 @@
           if (state.globals.bpm) document.getElementById('bpm').value = state.globals.bpm;
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
+          if (typeof state.globals.modMatrixVisible === 'boolean') modMatrixVisible = state.globals.modMatrixVisible;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
           if (DRAW_TOOLS.includes(state.globals.drawTool)) drawTool = state.globals.drawTool;
           if (typeof state.globals.stripVisible === 'boolean') stripVisible = state.globals.stripVisible;
@@ -580,6 +612,7 @@
         noteSourceId: null,
         velocitySourceId: null,
         gateSourceId: null,
+        probabilitySourceId: null,
         radius: 0
       };
       rings.push(ring);
@@ -624,6 +657,7 @@
         if (r.noteSourceId === id) r.noteSourceId = null;
         if (r.velocitySourceId === id) r.velocitySourceId = null;
         if (r.gateSourceId === id) r.gateSourceId = null;
+        if (r.probabilitySourceId === id) r.probabilitySourceId = null;
       }
       assignRadii();
       updatePanels();
@@ -992,7 +1026,11 @@
     }
 
     function paramSourceId(ring, key) {
-      return key === 'notes' ? ring.noteSourceId : key === 'velocities' ? ring.velocitySourceId : ring.gateSourceId;
+      if (key === 'notes') return ring.noteSourceId;
+      if (key === 'velocities') return ring.velocitySourceId;
+      if (key === 'gates') return ring.gateSourceId;
+      if (key === 'probabilities') return ring.probabilitySourceId;
+      return null;
     }
 
     function paramDefault(key) {
@@ -1054,18 +1092,14 @@
       for (const ring of rings) {
         const state = ringStates.get(ring.id);
         const n = ring.numCells;
-        const ringProb = ring.probability !== undefined ? ring.probability : 100;
 
         while (state.nextNoteTime < now + scheduleAheadTime) {
           const dataIndex = ((state.schedCell + ring.rotation) % n + n) % n;
           const subCount = ring.subdivisions[dataIndex] || 1;
-          const cellProbs = ring.probabilities[dataIndex];
-          const prob = (cellProbs && cellProbs[state.schedSubcell] !== undefined) ? cellProbs[state.schedSubcell] : 100;
           const subDur = getCellDuration(ring) / subCount;
           const event = {
             ring, state, time: state.nextNoteTime, cell: state.schedCell,
-            subcell: state.schedSubcell, dataIndex, subDur,
-            triggered: Math.random() * 100 < (ringProb * prob / 100)
+            subcell: state.schedSubcell, dataIndex, subDur, triggered: false
           };
           events.push(event);
 
@@ -1109,6 +1143,9 @@
         }
 
         for (const event of group) {
+          const ringProb = event.ring.probability !== undefined ? event.ring.probability : 100;
+          const prob = effectiveRingParam(event.ring, 'probabilities', event.dataIndex, event.subcell, positions, event.time);
+          event.triggered = Math.random() * 100 < (ringProb * prob / 100);
           if (event.triggered && isRingAudible(event.ring)) {
             const note = effectiveRingParam(event.ring, 'notes', event.dataIndex, event.subcell, positions, event.time);
             const velocity = effectiveRingParam(event.ring, 'velocities', event.dataIndex, event.subcell, positions, event.time);
@@ -1189,12 +1226,74 @@
       select.value = valid ? String(selectedId) : '';
     }
 
+    function updateModMatrix() {
+      const container = document.getElementById('mod-matrix-rows');
+      container.innerHTML = '';
+      const header = document.createElement('div');
+      header.className = 'mod-matrix-row header';
+      for (const label of ['Ring', 'Notes from', 'Velocity from', 'Gates from', 'Chance from']) {
+        const cell = document.createElement('div');
+        cell.textContent = label;
+        header.appendChild(cell);
+      }
+      container.appendChild(header);
+      if (rings.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'mod-matrix-empty';
+        empty.textContent = 'No rings';
+        container.appendChild(empty);
+        return;
+      }
+      for (const ring of rings) {
+        const row = document.createElement('div');
+        row.className = 'mod-matrix-row';
+        const name = document.createElement('div');
+        name.className = 'mod-matrix-ring-name';
+        name.textContent = ringLabel(ring);
+        name.title = ringLabel(ring);
+        name.style.color = ring.color;
+        row.appendChild(name);
+        for (const [field, label] of [
+          ['noteSourceId', 'Notes from'],
+          ['velocitySourceId', 'Velocity from'],
+          ['gateSourceId', 'Gates from'],
+          ['probabilitySourceId', 'Chance from']
+        ]) {
+          const select = document.createElement('select');
+          fillRingSelect(select, ring, ring[field]);
+          select.title = `${ringLabel(ring)}: ${label}`;
+          select.setAttribute('aria-label', `${ringLabel(ring)}: ${label}`);
+          select.onchange = (e) => {
+            ring[field] = e.target.value ? Number(e.target.value) : null;
+            updatePanels();
+            draw();
+            saveState();
+          };
+          row.appendChild(select);
+        }
+        container.appendChild(row);
+      }
+    }
+
+    function updateModMatrixVisibility() {
+      document.getElementById('mod-matrix').style.display = modMatrixVisible ? 'block' : 'none';
+      document.getElementById('mod-matrix-toggle').setAttribute('aria-expanded', String(modMatrixVisible));
+      if (modMatrixVisible) updateModMatrix();
+    }
+
+    function toggleModMatrix() {
+      modMatrixVisible = !modMatrixVisible;
+      updateModMatrixVisibility();
+      saveState();
+    }
+
     function updatePanels() {
       const ringPanel = document.getElementById('ring-panel');
       const cellPanel = document.getElementById('cell-panel');
 
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring) lastSelectedRingId = ring.id;
+      if (modMatrixVisible) updateModMatrix();
       if (!ring) {
         ringPanel.classList.remove('visible');
         cellPanel.classList.remove('visible');
@@ -1209,9 +1308,6 @@
       document.getElementById('ring-rotation').value = ring.rotation;
       document.getElementById('ring-prob').value = ring.probability !== undefined ? ring.probability : 100;
       document.getElementById('ring-midi-channel').value = (ring.midiChannel || 0) + 1;
-      fillRingSelect(document.getElementById('link-notes-from'), ring, ring.noteSourceId);
-      fillRingSelect(document.getElementById('link-velocity-from'), ring, ring.velocitySourceId);
-      fillRingSelect(document.getElementById('link-gate-from'), ring, ring.gateSourceId);
       const muteBtn = document.getElementById('mute-ring');
       muteBtn.textContent = ring.muted ? 'Unmute' : 'Mute';
       muteBtn.classList.toggle('muted', ring.muted);
@@ -1344,16 +1440,6 @@
       draw();
       saveState();
     });
-    for (const [id, key] of [['link-notes-from', 'noteSourceId'], ['link-velocity-from', 'velocitySourceId'], ['link-gate-from', 'gateSourceId']]) {
-      document.getElementById(id).onchange = (e) => {
-        const ring = rings.find(r => r.id === selectedRingId);
-        if (!ring) return;
-        ring[key] = e.target.value ? parseInt(e.target.value) : null;
-        updatePanels();
-        draw();
-        saveState();
-      };
-    }
     document.getElementById('cell-note').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
@@ -1426,7 +1512,7 @@
       const active = rings.find(r => r.id === selectedRingId);
       if (!active) return null;
       const toolKey = DRAW_TOOL_KEYS[drawTool];
-      const sourceId = toolKey === 'probabilities' ? null : paramSourceId(active, toolKey);
+      const sourceId = paramSourceId(active, toolKey);
       const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
       const linked = source && source.id !== active.id ? source : null;
       const ring = linked || active;
@@ -1812,6 +1898,7 @@
       draw();
       saveState();
     };
+    document.getElementById('mod-matrix-toggle').onclick = toggleModMatrix;
     document.getElementById('strip-arrow').onclick = toggleStrip;
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
@@ -1820,7 +1907,7 @@
       saveState();
     };
 
-    // Hotkeys: A = add ring, M = mute, S = solo, Backspace = remove, R = rotate,
+    // Hotkeys: A = add ring, M = modulation matrix, Shift+M = mute, S = solo, Backspace = remove, R = rotate,
     // 1-9 = set cell count, +/- = subcells of selected cell,
     // Arrows: left/right = traverse subcells/cells, up/down = rings by radius
     // (ignored while typing in inputs)
@@ -1847,6 +1934,12 @@
       }
 
       if (isField) return;
+
+      if (lower === 'm' && !e.shiftKey) {
+        e.preventDefault();
+        toggleModMatrix();
+        return;
+      }
 
       if (lower === 'v' || lower === 'g' || lower === 'c') {
         const hadRing = rings.some(r => r.id === selectedRingId);
@@ -1994,6 +2087,7 @@
     updateViewToggle();
     updateDrawToolButton();
     updateStripVisibility();
+    updateModMatrixVisibility();
     setupMidi();
   </script>
 </body>
