@@ -343,10 +343,18 @@
   </p>
 
   <script>
+    const CANVAS_WIDTH = 500;
+    const CANVAS_HEIGHT = 500;
     const canvas = document.getElementById('rings');
     const ctx = canvas.getContext('2d');
-    const centerX = canvas.width / 2;
-    const centerY = canvas.height / 2;
+    const canvasPixelRatio = window.devicePixelRatio || 1;
+    canvas.width = CANVAS_WIDTH * canvasPixelRatio;
+    canvas.height = CANVAS_HEIGHT * canvasPixelRatio;
+    canvas.style.width = `${CANVAS_WIDTH}px`;
+    canvas.style.height = `${CANVAS_HEIGHT}px`;
+    ctx.scale(canvasPixelRatio, canvasPixelRatio);
+    const centerX = CANVAS_WIDTH / 2;
+    const centerY = CANVAS_HEIGHT / 2;
 
     const BASE_THICKNESS = 22;
     const BASE_SPACING = 38;
@@ -1036,7 +1044,7 @@
         const rowIndex = getRowsOrderedRings().findIndex(r => r.id === ring.id);
         if (rowIndex < 0) return null;
         const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
-        const spanW = (ring.cycleBeats / maxCycle) * (canvas.width - 2 * ROW_MARGIN_X);
+        const spanW = (ring.cycleBeats / maxCycle) * (CANVAS_WIDTH - 2 * ROW_MARGIN_X);
         if (spanW <= 0) return null;
         const cellW = spanW / ring.numCells;
         const rawX = ROW_MARGIN_X - ((ring.rotation || 0) - 0.5) * cellW;
@@ -1075,7 +1083,7 @@
     }
 
     function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
       if (viewMode === 'rows') {
         drawRows();
       } else {
@@ -1134,7 +1142,7 @@
       if (rings.length === 0) return;
       const orderedRings = getRowsOrderedRings();
       const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
-      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
+      const rowWidth = CANVAS_WIDTH - 2 * ROW_MARGIN_X;
       const rowPitch = getRowPitch();
       const cellH = Math.max(1, RING_THICKNESS - 6);
 
@@ -1768,7 +1776,7 @@
 
     function getRowCellWidth(ring) {
       const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
-      return (ring.cycleBeats / maxCycle) * (canvas.width - 2 * ROW_MARGIN_X) / ring.numCells;
+      return (ring.cycleBeats / maxCycle) * (CANVAS_WIDTH - 2 * ROW_MARGIN_X) / ring.numCells;
     }
 
     function handleRowClick(x, y) {
@@ -1786,7 +1794,7 @@
 
       selectedRingId = ring.id;
       const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
-      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
+      const rowWidth = CANVAS_WIDTH - 2 * ROW_MARGIN_X;
       const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
       const relX = x - ROW_MARGIN_X;
 
@@ -1858,10 +1866,10 @@
     function drawStrip() {
       if (stripVisible) {
         ctx.fillStyle = '#16213e';
-        ctx.fillRect(0, stripTop, canvas.width, canvas.height - stripTop);
+        ctx.fillRect(0, stripTop, CANVAS_WIDTH, CANVAS_HEIGHT - stripTop);
       }
       const lineY = stripLineY();
-      const lineEnd = canvas.width;
+      const lineEnd = CANVAS_WIDTH;
       ctx.strokeStyle = '#0f3460';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -2059,7 +2067,7 @@
           stripVisible = true;
           updateDrawToolButton();
         }
-        stripTop = clampStripTop(stripDrag.startTop + delta * (canvas.height / rect.height));
+        stripTop = clampStripTop(stripDrag.startTop + delta * (CANVAS_HEIGHT / rect.height));
         canvas.style.cursor = 'ns-resize';
         updateStripVisibility();
         draw();
@@ -2095,7 +2103,7 @@
           rotationDrag.rawRotation -= delta * ring.numCells / (Math.PI * 2);
         } else {
           rotationDrag.rawRotation = rotationDrag.startRotation -
-            (x - rotationDrag.startX) * (canvas.width / rect.width) / rotationDrag.cellW;
+            (x - rotationDrag.startX) * (CANVAS_WIDTH / rect.width) / rotationDrag.cellW;
         }
         setRingRotation(ring, rotationDrag.rawRotation);
         updatePanels();
