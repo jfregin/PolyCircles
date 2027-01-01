@@ -1869,9 +1869,11 @@
       selectedRingId = null;
       selectedCellIndex = null;
       selectedSubcellIndex = null;
-      const wasVisible = stripVisible;
+      const wasVisible = stripVisible || modMatrixVisible;
       stripVisible = false;
+      modMatrixVisible = false;
       updateStripVisibility();
+      updateModMatrixVisibility();
       if (wasVisible) saveState(false);
     }
 
