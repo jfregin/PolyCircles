@@ -317,7 +317,7 @@
     const ADD_BUTTON_Y = 26;
     const STRIP_TOP = 404;
     const STRIP_X = 12;
-    const STRIP_W = 330;
+    const STRIP_W = 430;
     const STRIP_BAR_BOTTOM = 490;
     const STRIP_BAR_TOP_OFFSET = 26;
     const MIN_STRIP_TOP = 60;
@@ -1501,7 +1501,7 @@
         const maxValue = drawTool === 'velocity' ? 127 : 100;
         const barH = (Math.min(value, maxValue) / maxValue) * barMaxH;
         ctx.globalAlpha = 0.6;
-        ctx.fillStyle = drawTool === 'velocity' ? ring.color : drawTool === 'gate' ? '#4ecdc4' : '#f5a623';
+        ctx.fillStyle = ring.color;
         ctx.fillRect(bar.x, STRIP_BAR_BOTTOM - barH, bar.w, barH);
         ctx.globalAlpha = 1;
       }
