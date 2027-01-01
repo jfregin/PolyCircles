@@ -145,7 +145,14 @@
         </svg>
       </button>
       <button id="strip-arrow" class="view-toggle strip-arrow" title="Hide bars">▼</button>
-      <button id="draw-tool" class="view-toggle draw-tool" title="Switch to gate drawing">Gate</button>
+      <button id="draw-tool" class="view-toggle draw-tool" title="Switch to gate drawing" aria-label="Switch to gate drawing">
+        <svg id="icon-velocity" width="18" height="16" viewBox="0 0 18 16" style="display: none" aria-hidden="true">
+          <path d="M2 13h5V8h5V3h4" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <svg id="icon-gate" width="18" height="16" viewBox="0 0 18 16" aria-hidden="true">
+          <path d="M2 13V3h7v10h7" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
     </div>
 
     <div class="side-panel">
@@ -1462,7 +1469,7 @@
         ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
       }
       const lineY = stripLineY();
-      const lineEnd = stripVisible ? canvas.width : STRIP_X + STRIP_W;
+      const lineEnd = canvas.width;
       ctx.strokeStyle = '#0f3460';
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -1633,14 +1640,18 @@
     function updateDrawToolButton() {
       const other = drawTool === 'velocity' ? 'gate' : 'velocity';
       const btn = document.getElementById('draw-tool');
-      btn.textContent = other === 'velocity' ? 'Velocity' : 'Gate';
+      document.getElementById('icon-velocity').style.display = other === 'velocity' ? '' : 'none';
+      document.getElementById('icon-gate').style.display = other === 'gate' ? '' : 'none';
       btn.title = `Switch to ${other} drawing`;
+      btn.setAttribute('aria-label', `Switch to ${other} drawing`);
     }
     function updateStripVisibility() {
       const arrow = document.getElementById('strip-arrow');
+      const toolButton = document.getElementById('draw-tool');
       arrow.textContent = stripVisible ? '▼' : '▲';
       arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
       arrow.style.top = `${20 + stripLineY()}px`;
+      toolButton.style.display = stripVisible ? '' : 'none';
     }
     function setDrawTool(tool, forceShow = false) {
       if (!forceShow && stripVisible && drawTool === tool) {
