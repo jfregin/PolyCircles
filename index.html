@@ -207,7 +207,7 @@
           <line x1="2" y1="11" x2="14" y2="11" stroke="currentColor" stroke-width="1.5"/>
         </svg>
       </button>
-      <button id="mod-matrix-toggle" class="view-toggle mod-matrix-toggle" title="Toggle modulation matrix (M)" aria-label="Toggle modulation matrix" aria-expanded="false">
+      <button id="mod-matrix-toggle" class="view-toggle mod-matrix-toggle" title="Toggle modulation matrix (X)" aria-label="Toggle modulation matrix" aria-expanded="false">
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
           <rect x="2" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
           <rect x="9" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
@@ -310,10 +310,10 @@
     V = velocity bars, G = gate bars, C = probability bars (same key again hides);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
-    The bottom modulation matrix (M) live-links Notes, Velocity, Gates, and Chance from other rings,
+    The bottom modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
     following their playheads; the strip shows the linked ring's pattern as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
-    M = modulation matrix, Shift+M = mute, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
+    M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
     All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
@@ -1907,7 +1907,7 @@
       saveState();
     };
 
-    // Hotkeys: A = add ring, M = modulation matrix, Shift+M = mute, S = solo, Backspace = remove, R = rotate,
+    // Hotkeys: A = add ring, M = mute, X = modulation matrix, S = solo, Backspace = remove, R = rotate,
     // 1-9 = set cell count, +/- = subcells of selected cell,
     // Arrows: left/right = traverse subcells/cells, up/down = rings by radius
     // (ignored while typing in inputs)
@@ -1935,7 +1935,7 @@
 
       if (isField) return;
 
-      if (lower === 'm' && !e.shiftKey) {
+      if (lower === 'x') {
         e.preventDefault();
         toggleModMatrix();
         return;
@@ -2029,7 +2029,7 @@
       } else if (lower === 'r') {
         const ring = rings.find(r => r.id === selectedRingId);
         if (ring) {
-          ring.rotation = Math.max(-MAX_CELLS, Math.min(MAX_CELLS, ring.rotation + (e.shiftKey ? -1 : 1)));
+          ring.rotation = Math.max(-MAX_CELLS, Math.min(MAX_CELLS, ring.rotation + 1));
           updatePanels();
           draw();
           saveState();
