@@ -44,12 +44,15 @@
       position: absolute;
       top: 28px;
       right: 28px;
-      padding: 6px 10px;
-      font-size: 0.7em;
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      color: #eee;
       background: #2a3a5a;
       border: 1px solid #0f3460;
     }
     .view-toggle:hover { background: #3a4a6a; }
+    .view-toggle svg { display: block; }
     .side-panel {
       width: 200px;
       display: flex;
@@ -121,7 +124,16 @@
   <div class="main-area">
     <div class="canvas-wrap">
       <canvas id="rings" width="500" height="500"></canvas>
-      <button id="view-toggle" class="view-toggle">View: Circles</button>
+      <button id="view-toggle" class="view-toggle" title="Switch to row view">
+        <svg id="icon-circles" width="16" height="16" viewBox="0 0 16 16">
+          <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <circle cx="8" cy="8" r="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <svg id="icon-rows" width="16" height="16" viewBox="0 0 16 16" style="display: none">
+          <line x1="2" y1="5" x2="14" y2="5" stroke="currentColor" stroke-width="1.5"/>
+          <line x1="2" y1="11" x2="14" y2="11" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+      </button>
     </div>
 
     <div class="side-panel">
@@ -138,7 +150,7 @@
           </div>
           <div class="field">
             <label>Inner Radius</label>
-            <input type="number" id="inner-radius" value="1.0" min="0.1" max="2.0" step="0.1">
+            <input type="number" id="inner-radius" value="0.6" min="0.1" max="2.0" step="0.1">
           </div>
         </div>
         <div class="button-row">
@@ -646,15 +658,21 @@
       ctx.stroke();
     }
 
+    // Rows are displayed with the largest radius on top, so ArrowUp/Down
+    // (which move outward/inward by radius) follow the visual row order.
+    function getRowsOrderedRings() {
+      return [...rings].sort((a, b) => b.radius - a.radius);
+    }
+
     function drawRows() {
       if (rings.length === 0) return;
-      const sortedByRadius = [...rings].sort((a, b) => a.radius - b.radius);
+      const orderedRings = getRowsOrderedRings();
       const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
       const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
       const rowPitch = RING_THICKNESS + ROW_GAP;
       const cellH = RING_THICKNESS - 6;
 
-      sortedByRadius.forEach((ring, rowIndex) => {
+      orderedRings.forEach((ring, rowIndex) => {
         const y = ROW_TOP + rowIndex * rowPitch;
         const n = ring.numCells;
         const state = ringStates.get(ring.id);
@@ -995,10 +1013,10 @@
     };
 
     function handleRowClick(x, y) {
-      const sortedByRadius = [...rings].sort((a, b) => a.radius - b.radius);
+      const orderedRings = getRowsOrderedRings();
       const rowPitch = RING_THICKNESS + ROW_GAP;
       const rowIndex = Math.floor((y - ROW_TOP) / rowPitch);
-      const ring = sortedByRadius[rowIndex];
+      const ring = orderedRings[rowIndex];
 
       if (!ring || y < ROW_TOP || y > ROW_TOP + rowIndex * rowPitch + RING_THICKNESS) {
         selectedRingId = null;
@@ -1089,7 +1107,9 @@
     document.getElementById('inner-radius').oninput = applyLayout;
 
     function updateViewToggle() {
-      document.getElementById('view-toggle').textContent = viewMode === 'circular' ? 'View: Circles' : 'View: Rows';
+      document.getElementById('icon-circles').style.display = viewMode === 'circular' ? '' : 'none';
+      document.getElementById('icon-rows').style.display = viewMode === 'rows' ? '' : 'none';
+      document.getElementById('view-toggle').title = viewMode === 'circular' ? 'Switch to row view' : 'Switch to circle view';
     }
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
