@@ -256,6 +256,7 @@
     let isPlaying = false;
     let schedulerTimer = null;
     const ringStates = new Map();
+    const displayTimeouts = new Set();
 
     const lookahead = 25.0;
     const scheduleAheadTime = 0.1;
@@ -355,6 +356,9 @@
         });
         ringCounter = state.ringCounter || rings.length;
         soloRingId = state.soloRingId || null;
+        if (soloRingId !== null) {
+          for (const r of rings) r.muted = false;
+        }
 
         if (state.globals) {
           if (state.globals.bpm) document.getElementById('bpm').value = state.globals.bpm;
@@ -474,7 +478,6 @@
       }
       if (soloRingId === id) {
         soloRingId = null;
-        for (const r of rings) r.muted = false;
       }
       assignRadii();
       updatePanels();
@@ -535,12 +538,44 @@
       ctx.stroke();
     }
 
-    function getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb) {
-      if (isActiveSubTriggered) return [ring.color, ring.color];
-      if (isActiveSub) return ['#6a7a9a', '#3a4a6a'];
-      if (isSelectedSub) return ['#a0b0d0', '#4a5a7a'];
-      if (isSelectedCell) return ['#8aa0c0', '#3a4a6a'];
-      if (effectiveProb < 100) return ['#2a3a5a', '#1a2a4a'];
+    function computeSegments(ring) {
+      const state = ringStates.get(ring.id);
+      const isSelectedRing = ring.id === selectedRingId;
+      const ringProb = ring.probability !== undefined ? ring.probability : 100;
+      const segments = [];
+      for (let i = 0; i < ring.numCells; i++) {
+        const dataIndex = ((i + ring.rotation) % ring.numCells + ring.numCells) % ring.numCells;
+        const subCount = ring.subdivisions[dataIndex];
+        const cellProbs = ring.probabilities[dataIndex];
+        const isActiveCell = state && state.dispCell === i;
+        const isActiveTriggered = isActiveCell && state.dispTriggered;
+        const isSelectedCell = isSelectedRing && selectedCellIndex === dataIndex;
+        for (let j = 0; j < subCount; j++) {
+          const prob = (cellProbs && cellProbs[j] !== undefined) ? cellProbs[j] : 100;
+          const isActiveSub = isActiveCell && state.dispSubcell === j;
+          segments.push({
+            ring,
+            visualCell: i,
+            dataIndex,
+            subIndex: j,
+            subCount,
+            isActiveSub: isActiveSub,
+            isActiveSubTriggered: isActiveSub && isActiveTriggered,
+            isSelectedSub: isSelectedCell && selectedSubcellIndex === j,
+            isSelectedCell: isSelectedCell,
+            effectiveProb: ringProb * prob / 100
+          });
+        }
+      }
+      return segments;
+    }
+
+    function getSegmentColors(seg) {
+      if (seg.isActiveSubTriggered) return [seg.ring.color, seg.ring.color];
+      if (seg.isActiveSub) return ['#6a7a9a', '#3a4a6a'];
+      if (seg.isSelectedSub) return ['#a0b0d0', '#4a5a7a'];
+      if (seg.isSelectedCell) return ['#8aa0c0', '#3a4a6a'];
+      if (seg.effectiveProb < 100) return ['#2a3a5a', '#1a2a4a'];
       return ['#4a5a7a', '#2a3a5a'];
     }
 
@@ -609,44 +644,27 @@
       for (const ring of rings) {
         const radius = ring.radius;
         const n = ring.numCells;
-        const state = ringStates.get(ring.id);
         const isSelectedRing = ring.id === selectedRingId;
-        const ringProb = ring.probability !== undefined ? ring.probability : 100;
         const cellAngle = (Math.PI * 2) / n;
         const cellGap = CELL_GAP_PX / radius;
         const halfGap = cellGap / 2;
         const baseAngle = -Math.PI / 2;
+        const subGap = SUBGAP_PX / radius;
 
         strokeArc(radius, isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440', RING_THICKNESS);
 
         const cellThickness = RING_THICKNESS - 6;
 
-        for (let i = 0; i < n; i++) {
-          const dataIndex = ((i + ring.rotation) % n + n) % n;
-          const cellStart = baseAngle + i * cellAngle + halfGap;
-          const cellEnd = baseAngle + (i + 1) * cellAngle - halfGap;
-          const subCount = ring.subdivisions[dataIndex];
-          const subAngle = (cellEnd - cellStart) / subCount;
-          const subGap = SUBGAP_PX / radius;
-          const isActiveCell = state && state.dispCell === i;
-          const isActiveTriggered = isActiveCell && state.dispTriggered;
-          const isSelectedCell = isSelectedRing && selectedCellIndex === dataIndex;
-          const cellProbs = ring.probabilities[dataIndex];
-          for (let j = 0; j < subCount; j++) {
-            const subStart = cellStart + j * subAngle + subGap / 2;
-            const subEnd = cellStart + (j + 1) * subAngle - subGap / 2;
-            const isActiveSub = isActiveCell && state.dispSubcell === j;
-            const isActiveSubTriggered = isActiveSub && isActiveTriggered;
-            const isSelectedSub = isSelectedCell && selectedSubcellIndex === j;
-            const prob = (cellProbs && cellProbs[j] !== undefined) ? cellProbs[j] : 100;
-            const effectiveProb = ringProb * prob / 100;
-            const [borderColor, fillColor] = getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb);
-
-            drawSegment(radius, cellThickness, subStart, subEnd, fillColor, borderColor);
-          }
+        for (const seg of computeSegments(ring)) {
+          const cellStart = baseAngle + seg.visualCell * cellAngle + halfGap;
+          const cellEnd = baseAngle + (seg.visualCell + 1) * cellAngle - halfGap;
+          const subAngle = (cellEnd - cellStart) / seg.subCount;
+          const subStart = cellStart + seg.subIndex * subAngle + subGap / 2;
+          const subEnd = cellStart + (seg.subIndex + 1) * subAngle - subGap / 2;
+          const [borderColor, fillColor] = getSegmentColors(seg);
+          drawSegment(radius, cellThickness, subStart, subEnd, fillColor, borderColor);
         }
       }
-
     }
 
     function drawRowSegment(x, y, w, h, fillColor, borderColor) {
@@ -676,39 +694,24 @@
       orderedRings.forEach((ring, rowIndex) => {
         const y = ROW_TOP + rowIndex * rowPitch;
         const n = ring.numCells;
-        const state = ringStates.get(ring.id);
         const isSelectedRing = ring.id === selectedRingId;
-        const ringProb = ring.probability !== undefined ? ring.probability : 100;
         const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
         const cellW = spanW / n;
+        const innerW = cellW - CELL_GAP_PX;
 
         rowRoundRect(ROW_MARGIN_X, y, spanW, RING_THICKNESS, RING_THICKNESS / 2);
         ctx.fillStyle = isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440';
         ctx.fill();
 
-        for (let i = 0; i < n; i++) {
-          const dataIndex = ((i + ring.rotation) % n + n) % n;
-          const cellX = ROW_MARGIN_X + i * cellW + CELL_GAP_PX / 2;
-          const innerW = cellW - CELL_GAP_PX;
-          if (innerW <= 0) continue;
-          const subCount = ring.subdivisions[dataIndex];
-          const subW = innerW / subCount;
-          const isActiveCell = state && state.dispCell === i;
-          const isActiveTriggered = isActiveCell && state.dispTriggered;
-          const isSelectedCell = isSelectedRing && selectedCellIndex === dataIndex;
-          const cellProbs = ring.probabilities[dataIndex];
-          for (let j = 0; j < subCount; j++) {
-            const subX = cellX + j * subW + SUBGAP_PX / 2;
-            const w = subW - SUBGAP_PX;
-            if (w <= 0) continue;
-            const isActiveSub = isActiveCell && state.dispSubcell === j;
-            const isActiveSubTriggered = isActiveSub && isActiveTriggered;
-            const isSelectedSub = isSelectedCell && selectedSubcellIndex === j;
-            const prob = (cellProbs && cellProbs[j] !== undefined) ? cellProbs[j] : 100;
-            const effectiveProb = ringProb * prob / 100;
-            const [borderColor, fillColor] = getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb);
-            drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
-          }
+        if (innerW <= 0) return;
+        for (const seg of computeSegments(ring)) {
+          const cellX = ROW_MARGIN_X + seg.visualCell * cellW + CELL_GAP_PX / 2;
+          const subW = innerW / seg.subCount;
+          const subX = cellX + seg.subIndex * subW + SUBGAP_PX / 2;
+          const w = subW - SUBGAP_PX;
+          if (w <= 0) continue;
+          const [borderColor, fillColor] = getSegmentColors(seg);
+          drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
         }
       });
     }
@@ -758,6 +761,10 @@
       osc.stop(time + 0.03);
     }
 
+    function isRingAudible(ring) {
+      return !ring.muted && (soloRingId === null || soloRingId === ring.id);
+    }
+
     function scheduler() {
       const now = audioContext.currentTime;
 
@@ -775,7 +782,7 @@
 
           const triggered = Math.random() * 100 < (ringProb * prob / 100);
 
-          if (triggered && !ring.muted) {
+          if (triggered && isRingAudible(ring)) {
             const cellNotes = ring.notes[dataIndex];
             const note = (cellNotes && cellNotes[state.schedSubcell]) || DEFAULT_NOTE;
             playClick(state.nextNoteTime, noteToFreq(note));
@@ -784,12 +791,15 @@
           const fireTime = state.nextNoteTime;
           const fireCell = state.schedCell;
           const fireSub = state.schedSubcell;
-          setTimeout(() => {
+          const timeoutId = setTimeout(() => {
+            displayTimeouts.delete(timeoutId);
+            if (!isPlaying) return;
             state.dispCell = fireCell;
             state.dispSubcell = fireSub;
             state.dispTriggered = triggered;
             draw();
           }, (fireTime - now) * 1000);
+          displayTimeouts.add(timeoutId);
 
           state.nextNoteTime += subDur;
 
@@ -825,6 +835,8 @@
     function stop() {
       isPlaying = false;
       clearInterval(schedulerTimer);
+      for (const timeoutId of displayTimeouts) clearTimeout(timeoutId);
+      displayTimeouts.clear();
       if (audioContext) audioContext.close();
       audioContext = null;
       for (const ring of rings) {
@@ -882,15 +894,7 @@
     }
 
     function toggleSolo(ringId) {
-      if (soloRingId === ringId) {
-        soloRingId = null;
-        for (const r of rings) r.muted = false;
-      } else {
-        soloRingId = ringId;
-        for (const r of rings) r.muted = (r.id !== ringId);
-        const soloRing = rings.find(r => r.id === ringId);
-        if (soloRing) soloRing.muted = false;
-      }
+      soloRingId = soloRingId === ringId ? null : ringId;
       updatePanels();
       saveState();
     }
@@ -1217,14 +1221,7 @@
       } else if (/^[1-9]$/.test(key)) {
         const ring = rings.find(r => r.id === selectedRingId);
         if (ring) {
-          const newCount = parseInt(key);
-          ring.numCells = newCount;
-          ring.subdivisions = new Array(newCount).fill(1);
-          ring.probabilities = Array.from({ length: newCount }, () => [100]);
-          ring.notes = Array.from({ length: newCount }, () => [DEFAULT_NOTE]);
-          if (selectedCellIndex !== null && selectedCellIndex >= newCount) {
-            selectedCellIndex = newCount - 1;
-          }
+          setRingCellCount(ring, parseInt(key));
           selectedSubcellIndex = 0;
           assignRadii();
           updatePanels();
