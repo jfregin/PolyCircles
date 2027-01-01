@@ -2162,7 +2162,9 @@
         if (Math.abs(delta) < 3) return;
         stripDrag.moved = true;
         if (!stripDrag.wasVisible) {
+          ensureRingSelection();
           stripVisible = true;
+          stripDrag.wasVisible = true;
           updateDrawToolButton();
         }
         stripTop = clampStripTop(stripDrag.startTop + delta * (CANVAS_HEIGHT / rect.height));
@@ -2379,6 +2381,8 @@
       toolButton.style.display = stripVisible ? '' : 'none';
     }
     function setDrawTool(tool, forceShow = false) {
+      const opening = forceShow || !stripVisible || drawTool !== tool;
+      if (opening) ensureRingSelection();
       if (!forceShow && stripVisible && drawTool === tool) {
         stripVisible = false;
       } else {
@@ -2391,18 +2395,14 @@
       saveState();
     }
     function toggleStrip() {
+      if (!stripVisible) ensureRingSelection();
       stripVisible = !stripVisible;
       updateStripVisibility();
       draw();
       saveState();
     }
     document.getElementById('draw-tool').onclick = () => {
-      drawTool = nextDrawTool();
-      stripVisible = true;
-      updateDrawToolButton();
-      updateStripVisibility();
-      draw();
-      saveState();
+      setDrawTool(nextDrawTool(), true);
     };
     document.getElementById('mod-matrix-toggle').onclick = toggleModMatrix;
     document.getElementById('strip-arrow').onclick = toggleStrip;
