@@ -33,12 +33,23 @@
       align-items: flex-start;
     }
     .canvas-wrap {
+      position: relative;
       background: #16213e;
       padding: 20px;
       border-radius: 8px;
       border: 1px solid #0f3460;
     }
     canvas { display: block; cursor: pointer; }
+    .view-toggle {
+      position: absolute;
+      top: 28px;
+      right: 28px;
+      padding: 6px 10px;
+      font-size: 0.7em;
+      background: #2a3a5a;
+      border: 1px solid #0f3460;
+    }
+    .view-toggle:hover { background: #3a4a6a; }
     .side-panel {
       width: 200px;
       display: flex;
@@ -110,6 +121,7 @@
   <div class="main-area">
     <div class="canvas-wrap">
       <canvas id="rings" width="500" height="500"></canvas>
+      <button id="view-toggle" class="view-toggle">View: Circles</button>
     </div>
 
     <div class="side-panel">
@@ -131,7 +143,6 @@
         </div>
         <div class="button-row">
           <button id="toggle">▶ Start</button>
-          <button id="view-toggle">View: Circles</button>
         </div>
       </div>
       <div class="panel-section" id="ring-panel">
