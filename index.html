@@ -261,7 +261,7 @@
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
     In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate;
     click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
-    the arrow in the bottom divider also hides/shows the strip.
+    the arrow in the bottom divider drags to resize the strip and hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
     ring, following its playhead; the strip shows the linked ring's pattern as "Target ← Source".
@@ -299,7 +299,9 @@
     const STRIP_X = 12;
     const STRIP_W = 330;
     const STRIP_BAR_BOTTOM = 490;
-    const STRIP_BAR_MAX_H = 60;
+    const STRIP_BAR_TOP_OFFSET = 26;
+    const MIN_STRIP_TOP = 250;
+    const MAX_STRIP_TOP = 450;
     const STRIP_ARROW_GAP = 24;
     const DEFAULT_NOTE = 'C4';
     const DEFAULT_VELOCITY = 100;
@@ -318,6 +320,9 @@
     let viewMode = 'circular';
     let drawTool = 'velocity';
     let stripVisible = true;
+    let stripTop = STRIP_TOP;
+    let stripDrag = null;
+    let stripArrowDragged = false;
     let paintState = null;
     let suppressClick = false;
 
@@ -417,6 +422,7 @@
           view: viewMode,
           drawTool: drawTool,
           stripVisible: stripVisible,
+          stripTop: stripTop,
           midiOutputId: preferredMidiOutputId
         }
       };
@@ -462,6 +468,9 @@
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
           if (state.globals.drawTool === 'velocity' || state.globals.drawTool === 'gate') drawTool = state.globals.drawTool;
           if (typeof state.globals.stripVisible === 'boolean') stripVisible = state.globals.stripVisible;
+          if (typeof state.globals.stripTop === 'number' && Number.isFinite(state.globals.stripTop)) {
+            stripTop = clampStripTop(state.globals.stripTop);
+          }
         }
 
         for (const ring of rings) {
@@ -1459,14 +1468,22 @@
       return { ring, bars, linkedFrom: linked ? active : null };
     }
 
+    function clampStripTop(value) {
+      return Math.max(MIN_STRIP_TOP, Math.min(MAX_STRIP_TOP, value));
+    }
+
+    function stripBarMaxHeight() {
+      return Math.max(1, STRIP_BAR_BOTTOM - stripTop - STRIP_BAR_TOP_OFFSET);
+    }
+
     function stripLineY() {
-      return stripVisible ? STRIP_TOP : STRIP_BAR_BOTTOM;
+      return stripVisible ? stripTop : STRIP_BAR_BOTTOM;
     }
 
     function drawStrip() {
       if (stripVisible) {
         ctx.fillStyle = '#16213e';
-        ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
+        ctx.fillRect(0, stripTop, canvas.width, canvas.height - stripTop);
       }
       const lineY = stripLineY();
       const lineEnd = canvas.width;
@@ -1484,19 +1501,20 @@
       const layout = stripLayout();
       if (!layout) {
         ctx.fillStyle = '#4a5a7a';
-        ctx.fillText('Select a ring to draw velocity or gate', STRIP_X, STRIP_TOP + 16);
+        ctx.fillText('Select a ring to draw velocity or gate', STRIP_X, stripTop + 16);
         return;
       }
       const { ring, bars, linkedFrom } = layout;
       const linkLabel = linkedFrom ? ` ← ${ringLabel(ring)}` : '';
       ctx.fillStyle = '#8a94a6';
-      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
+      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, stripTop + 16);
+      const barMaxH = stripBarMaxHeight();
       for (const bar of bars) {
         const arr = drawTool === 'velocity' ? ring.velocities[bar.dataIndex] : ring.gates[bar.dataIndex];
         const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
         const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
         const maxValue = drawTool === 'velocity' ? 127 : 100;
-        const barH = (Math.min(value, maxValue) / maxValue) * STRIP_BAR_MAX_H;
+        const barH = (Math.min(value, maxValue) / maxValue) * barMaxH;
         ctx.globalAlpha = 0.6;
         ctx.fillStyle = drawTool === 'velocity' ? ring.color : '#4ecdc4';
         ctx.fillRect(bar.x, STRIP_BAR_BOTTOM - barH, bar.w, barH);
@@ -1506,10 +1524,10 @@
 
     function stripBarAt(x, y) {
       const layout = stripLayout();
-      if (!layout || y < STRIP_TOP) return null;
+      if (!layout || y < stripTop) return null;
       const bar = layout.bars.find(b => x >= b.x && x <= b.x + b.w);
       if (!bar) return null;
-      const frac = (STRIP_BAR_BOTTOM - y) / STRIP_BAR_MAX_H;
+      const frac = (STRIP_BAR_BOTTOM - y) / stripBarMaxHeight();
       return { ring: layout.ring, dataIndex: bar.dataIndex, subIndex: bar.subIndex, frac };
     }
 
@@ -1532,7 +1550,7 @@
       const rect = canvas.getBoundingClientRect();
       suppressClick = false;
       const y = e.clientY - rect.top;
-      paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: stripVisible && y >= STRIP_TOP };
+      paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: stripVisible && y >= stripTop };
     });
 
     canvas.addEventListener('pointermove', (e) => {
@@ -1574,7 +1592,7 @@
         return;
       }
 
-      if (stripVisible && y >= STRIP_TOP) {
+      if (stripVisible && y >= stripTop) {
         const target = stripBarAt(x, y);
         if (target) {
           selectedRingId = target.ring.id;
@@ -1649,8 +1667,10 @@
       const arrow = document.getElementById('strip-arrow');
       const toolButton = document.getElementById('draw-tool');
       arrow.textContent = stripVisible ? '▼' : '▲';
-      arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
+      arrow.title = stripVisible ? 'Drag to resize; click to hide bars' : 'Click to show bars';
       arrow.style.top = `${20 + stripLineY()}px`;
+      arrow.style.cursor = stripVisible ? 'ns-resize' : 'pointer';
+      arrow.style.touchAction = stripVisible ? 'none' : 'auto';
       toolButton.style.display = stripVisible ? '' : 'none';
     }
     function setDrawTool(tool, forceShow = false) {
@@ -1679,7 +1699,39 @@
       draw();
       saveState();
     };
-    document.getElementById('strip-arrow').onclick = toggleStrip;
+    const stripArrow = document.getElementById('strip-arrow');
+    stripArrow.addEventListener('pointerdown', (e) => {
+      stripArrowDragged = false;
+      if (!stripVisible || e.button !== 0) return;
+      stripDrag = { pointerId: e.pointerId, startY: e.clientY, startTop: stripTop };
+      stripArrow.setPointerCapture(e.pointerId);
+    });
+    stripArrow.addEventListener('pointermove', (e) => {
+      if (!stripDrag || e.pointerId !== stripDrag.pointerId) return;
+      const delta = e.clientY - stripDrag.startY;
+      if (Math.abs(delta) < 3) return;
+      stripArrowDragged = true;
+      const rect = canvas.getBoundingClientRect();
+      stripTop = clampStripTop(stripDrag.startTop + delta * (canvas.height / rect.height));
+      updateStripVisibility();
+      draw();
+    });
+    const endStripDrag = (e) => {
+      if (!stripDrag || e.pointerId !== stripDrag.pointerId) return;
+      if (stripArrowDragged) saveState();
+      if (stripArrow.hasPointerCapture(e.pointerId)) stripArrow.releasePointerCapture(e.pointerId);
+      stripDrag = null;
+    };
+    stripArrow.addEventListener('pointerup', endStripDrag);
+    stripArrow.addEventListener('pointercancel', endStripDrag);
+    stripArrow.addEventListener('click', (e) => {
+      if (stripArrowDragged) {
+        stripArrowDragged = false;
+        e.preventDefault();
+        return;
+      }
+      toggleStrip();
+    });
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
       updateViewToggle();
