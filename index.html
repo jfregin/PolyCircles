@@ -262,23 +262,23 @@
         <div class="form-grid">
           <div class="field">
             <label>Tempo (BPM)</label>
-            <input type="number" id="bpm" value="120" min="20" max="300">
+            <input type="text" inputmode="decimal" id="bpm" value="120" min="20" max="300">
           </div>
           <div class="field">
             <label>Ring Scale</label>
-            <input type="number" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
+            <input type="text" inputmode="decimal" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
           </div>
           <div class="field">
             <label>Ring Width</label>
-            <input type="number" id="ring-width" value="0.7" min="0.2" max="2.0" step="0.1">
+            <input type="text" inputmode="decimal" id="ring-width" value="0.7" min="0.2" max="2.0" step="0.1">
           </div>
           <div class="field">
             <label>Ring Distance</label>
-            <input type="number" id="ring-distance" value="0.45" min="0.1" max="2.0" step="0.1">
+            <input type="text" inputmode="decimal" id="ring-distance" value="0.45" min="0.1" max="2.0" step="0.1">
           </div>
           <div class="field field-full">
             <label>A2 Reference (Hz)</label>
-            <input type="number" id="reference-frequency" value="110" min="1" max="2000" step="0.1" title="Reference frequency for scientific tuning and fractional ratios">
+            <input type="text" inputmode="decimal" id="reference-frequency" value="110" min="1" max="2000" step="0.1" title="Reference frequency for scientific tuning and fractional ratios">
           </div>
           <div class="field field-full">
             <label>MIDI Output</label>
@@ -300,11 +300,11 @@
           </div>
           <div class="field">
             <label>Cycle (beats)</label>
-            <input type="number" id="ring-cycle" value="4" min="0.25" max="64" step="0.25">
+            <input type="text" inputmode="decimal" id="ring-cycle" value="4" min="0.25" max="64" step="0.25">
           </div>
           <div class="field">
             <label id="ring-rotation-label">Rotate (cells)</label>
-            <input type="number" id="ring-rotation" value="0" min="-64" max="64" step="1">
+            <input type="text" inputmode="decimal" id="ring-rotation" value="0" min="-64" max="64" step="1">
           </div>
           <div class="field">
             <label>Snap</label>
@@ -487,8 +487,21 @@
       return `#${dr}${dg}${db}`;
     }
 
+    function normalizeDecimalSeparator(value) {
+      return String(value).replace(/,/g, '.');
+    }
+
+    function parseNumericValue(value) {
+      const normalized = normalizeDecimalSeparator(value).trim();
+      return normalized === '' ? NaN : Number(normalized);
+    }
+
+    function formatNumericValue(value) {
+      return normalizeDecimalSeparator(value);
+    }
+
     function parseNote(noteStr) {
-      const value = String(noteStr).trim();
+      const value = normalizeDecimalSeparator(noteStr).trim();
       const ratio = value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
       if (ratio) {
         const numerator = Number(ratio[1]);
@@ -506,7 +519,7 @@
     }
 
     function normalizeReferenceFrequency(value) {
-      const parsed = Number(value);
+      const parsed = parseNumericValue(value);
       return Number.isFinite(parsed) && parsed > 0
         ? Math.max(1, Math.min(2000, parsed))
         : STANDARD_A2_FREQUENCY;
@@ -656,15 +669,15 @@
 
         if (state.globals) {
           if (state.globals.bpm !== undefined) {
-            const bpm = parseFloat(state.globals.bpm);
-            document.getElementById('bpm').value = Number.isFinite(bpm) ? Math.max(20, Math.min(300, bpm)) : 120;
+            const bpm = parseNumericValue(state.globals.bpm);
+            document.getElementById('bpm').value = formatNumericValue(Number.isFinite(bpm) ? Math.max(20, Math.min(300, bpm)) : 120);
           }
-          if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
-          if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = state.globals.ringWidth;
-          if (state.globals.ringDistance !== undefined) document.getElementById('ring-distance').value = state.globals.ringDistance;
+          if (state.globals.ringScale) document.getElementById('ring-scale').value = formatNumericValue(state.globals.ringScale);
+          if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = formatNumericValue(state.globals.ringWidth);
+          if (state.globals.ringDistance !== undefined) document.getElementById('ring-distance').value = formatNumericValue(state.globals.ringDistance);
           const referenceInput = document.getElementById('reference-frequency');
           if (referenceInput && state.globals.referenceFrequency !== undefined) {
-            referenceInput.value = normalizeReferenceFrequency(state.globals.referenceFrequency);
+            referenceInput.value = formatNumericValue(normalizeReferenceFrequency(state.globals.referenceFrequency));
           }
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (typeof state.globals.modMatrixVisible === 'boolean') modMatrixVisible = state.globals.modMatrixVisible;
@@ -733,16 +746,16 @@
     }
 
     function getRingScale() {
-      return parseFloat(document.getElementById('ring-scale').value) || 1.0;
+      return parseNumericValue(document.getElementById('ring-scale').value) || 1.0;
     }
 
     function getRingWidth() {
-      return parseFloat(document.getElementById('ring-width').value) || 0.7;
+      return parseNumericValue(document.getElementById('ring-width').value) || 0.7;
     }
 
     function getRingDistance() {
       const input = document.getElementById('ring-distance');
-      const value = input ? parseFloat(input.value) : NaN;
+      const value = input ? parseNumericValue(input.value) : NaN;
       return Number.isFinite(value) ? value : SPACING_MULT;
     }
 
@@ -785,11 +798,11 @@
       input.step = free ? '0.1' : '1';
       input.min = free ? '-3600' : '-64';
       input.max = free ? '3600' : '64';
-      input.value = free ? Number(((ring.rotation || 0) * 360 / ring.numCells).toFixed(2)) : Math.round(ring.rotation || 0);
+      input.value = formatNumericValue(free ? Number(((ring.rotation || 0) * 360 / ring.numCells).toFixed(2)) : Math.round(ring.rotation || 0));
     }
 
     function getBPM() {
-      const value = parseFloat(document.getElementById('bpm').value);
+      const value = parseNumericValue(document.getElementById('bpm').value);
       return Number.isFinite(value) ? Math.max(20, Math.min(300, value)) : 120;
     }
 
@@ -1668,7 +1681,7 @@
       document.getElementById('ring-title').textContent = ringLabel(ring);
       document.getElementById('ring-title').style.color = ring.color;
       document.getElementById('ring-cells').value = ring.numCells;
-      document.getElementById('ring-cycle').value = ring.cycleBeats;
+      document.getElementById('ring-cycle').value = formatNumericValue(ring.cycleBeats);
       updateRotationField(ring);
       document.getElementById('ring-prob').value = ring.probability !== undefined ? ring.probability : 100;
       document.getElementById('ring-midi-channel').value = (ring.midiChannel || 0) + 1;
@@ -1767,15 +1780,15 @@
     document.getElementById('ring-cycle').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring) {
-        ring.cycleBeats = Math.max(0.25, Math.min(64, parseFloat(e.target.value) || 4));
-        e.target.value = ring.cycleBeats;
+        ring.cycleBeats = Math.max(0.25, Math.min(64, parseNumericValue(e.target.value) || 4));
+        e.target.value = formatNumericValue(ring.cycleBeats);
         saveState();
       }
     };
     document.getElementById('ring-rotation').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring) {
-        const value = parseFloat(e.target.value);
+        const value = parseNumericValue(e.target.value);
         if (Number.isFinite(value)) {
           setRingRotation(ring, ring.snap === false ? value * ring.numCells / 360 : value);
         }
@@ -1824,7 +1837,7 @@
     document.getElementById('cell-note').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
-        const note = e.target.value.trim().toUpperCase();
+        const note = normalizeDecimalSeparator(e.target.value.trim().toUpperCase());
         const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
         if (parseNote(note) !== null) {
           writeEffectiveRingParam(ring, 'notes', selectedCellIndex, subIdx, note);
@@ -2332,19 +2345,19 @@
       draw();
     };
 
-    document.getElementById('bpm').onchange = (e) => { e.target.value = getBPM(); draw(); saveState(); };
+    document.getElementById('bpm').onchange = (e) => { e.target.value = formatNumericValue(getBPM()); draw(); saveState(); };
     document.getElementById('bpm').oninput = draw;
     document.getElementById('reference-frequency').onchange = (e) => {
-      e.target.value = getReferenceFrequency();
+      e.target.value = formatNumericValue(getReferenceFrequency());
       draw();
       saveState();
     };
     document.getElementById('reference-frequency').oninput = draw;
-    document.getElementById('ring-scale').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('ring-scale').onchange = (e) => { e.target.value = formatNumericValue(getRingScale()); applyLayout(); saveState(); };
     document.getElementById('ring-scale').oninput = applyLayout;
-    document.getElementById('ring-width').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('ring-width').onchange = (e) => { e.target.value = formatNumericValue(getRingWidth()); applyLayout(); saveState(); };
     document.getElementById('ring-width').oninput = applyLayout;
-    document.getElementById('ring-distance').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('ring-distance').onchange = (e) => { e.target.value = formatNumericValue(getRingDistance()); applyLayout(); saveState(); };
     document.getElementById('ring-distance').oninput = applyLayout;
     document.getElementById('midi-output').onchange = (e) => {
       preferredMidiOutputId = e.target.value;
