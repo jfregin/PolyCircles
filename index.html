@@ -303,6 +303,7 @@
 
     let rings = [];
     let selectedRingId = null;
+    let lastSelectedRingId = null;
     let selectedCellIndex = null;
     let selectedSubcellIndex = null;
     let ringCounter = 0;
@@ -1153,6 +1154,7 @@
       const cellPanel = document.getElementById('cell-panel');
 
       const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) lastSelectedRingId = ring.id;
       if (!ring) {
         ringPanel.classList.remove('visible');
         cellPanel.classList.remove('visible');
@@ -1193,6 +1195,34 @@
         document.getElementById('cell-gate').value = effectiveRingParam(ring, 'gates', selectedCellIndex, subIdx);
       } else {
         cellPanel.classList.remove('visible');
+      }
+    }
+
+    function ensureRingSelection() {
+      let ring = rings.find(r => r.id === selectedRingId);
+      if (!ring && lastSelectedRingId !== null) ring = rings.find(r => r.id === lastSelectedRingId);
+      if (!ring && rings.length > 0) ring = rings[rings.length - 1];
+      if (!ring) {
+        addRing();
+        return;
+      }
+
+      const ringChanged = selectedRingId !== ring.id;
+      selectedRingId = ring.id;
+      let changed = ringChanged;
+      if (ringChanged || selectedCellIndex === null || selectedCellIndex < 0 || selectedCellIndex >= ring.numCells) {
+        selectedCellIndex = 0;
+        selectedSubcellIndex = 0;
+        changed = true;
+      }
+      const subCount = ring.subdivisions[selectedCellIndex] || 1;
+      if (selectedSubcellIndex === null || selectedSubcellIndex < 0 || selectedSubcellIndex >= subCount) {
+        selectedSubcellIndex = 0;
+        changed = true;
+      }
+      if (changed) {
+        updatePanels();
+        draw();
       }
     }
 
@@ -1612,8 +1642,8 @@
       arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
       arrow.style.top = `${20 + stripLineY()}px`;
     }
-    function setDrawTool(tool) {
-      if (stripVisible && drawTool === tool) {
+    function setDrawTool(tool, forceShow = false) {
+      if (!forceShow && stripVisible && drawTool === tool) {
         stripVisible = false;
       } else {
         drawTool = tool;
@@ -1653,6 +1683,7 @@
     document.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
       const key = e.key;
+      const lower = key.toLowerCase();
       const isField = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
 
       if (key === 'Enter' && isField) {
@@ -1673,13 +1704,16 @@
 
       if (isField) return;
 
-      if (key === 'v' || key === 'V' || key === 'g' || key === 'G') {
-        setDrawTool(key.toLowerCase() === 'v' ? 'velocity' : 'gate');
+      if (lower === 'v' || lower === 'g') {
+        const hadRing = rings.some(r => r.id === selectedRingId);
+        ensureRingSelection();
+        setDrawTool(lower === 'v' ? 'velocity' : 'gate', !hadRing);
         return;
       }
 
       if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
         e.preventDefault();
+        ensureRingSelection();
         if (rings.length === 0) return;
 
         if (key === 'ArrowLeft' || key === 'ArrowRight') {
@@ -1726,14 +1760,17 @@
         return;
       }
 
-      if (key.toLowerCase() === 'a') {
+      if (lower === 'a') {
         addRing();
         return;
       }
 
+      if (lower === 'r' && rings.length === 0) return;
+      const ringBinding = lower === 'm' || lower === 's' || lower === 'r' ||
+        /^[1-9]$/.test(key) || key === '+' || key === '=' || key === '-' || key === '_';
+      if (ringBinding) ensureRingSelection();
       if (selectedRingId === null) return;
 
-      const lower = key.toLowerCase();
       if (lower === 'm') {
         const ring = rings.find(r => r.id === selectedRingId);
         if (ring) {
