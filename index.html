@@ -446,6 +446,7 @@
     let midiAccess = null;
     let midiOutput = null;
     let preferredMidiOutputId = '';
+    const midiChannelsInUse = new Set();
 
     const lookahead = 25.0;
     const scheduleAheadTime = 0.1;
@@ -633,7 +634,11 @@
 
     function saveState(recordHistory = true) {
       const snapshot = captureSnapshot();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot.state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot.state));
+      } catch (e) {
+        console.warn('PolyCircles could not save to localStorage; changes will remain in memory only.');
+      }
       if (recordHistory) pushHistory(snapshot);
     }
 
@@ -1365,7 +1370,11 @@
       }
       select.disabled = outputs.length === 0;
       const match = outputs.find(o => o.id === preferredMidiOutputId);
-      midiOutput = match || null;
+      const nextOutput = match || null;
+      const previousOutputId = midiOutput ? midiOutput.id : null;
+      const nextOutputId = nextOutput ? nextOutput.id : null;
+      if (previousOutputId !== nextOutputId) panicMidi(midiOutput);
+      midiOutput = nextOutput;
       select.value = match ? match.id : '';
     }
 
@@ -1379,10 +1388,33 @@
       const mapped = frequencyToMidi(noteToFreq(noteStr));
       if (!mapped) return;
       const midiVelocity = normalizeVelocity(velocity);
+      midiChannelsInUse.add(channel);
       const when = performance.now() + Math.max(0, (audioTime - audioContext.currentTime) * 1000);
       sendMidiPitchBend(channel, mapped.cents, when);
       midiOutput.send([0x90 | (channel & 0x0F), mapped.noteNumber, midiVelocity], when);
       midiOutput.send([0x80 | (channel & 0x0F), mapped.noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
+    }
+
+    function tryMidiOperation(operation) {
+      try {
+        operation();
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function panicMidi(output) {
+      if (!output) {
+        midiChannelsInUse.clear();
+        return;
+      }
+      if (typeof output.clear === 'function') tryMidiOperation(() => output.clear());
+      for (const channel of midiChannelsInUse) {
+        tryMidiOperation(() => output.send([0xB0 | (channel & 0x0F), 123, 0]));
+        tryMidiOperation(() => output.send([0xE0 | (channel & 0x0F), 0, 64]));
+      }
+      midiChannelsInUse.clear();
     }
 
     function paramSourceId(ring, key) {
@@ -1566,6 +1598,7 @@
     function stop() {
       isPlaying = false;
       clearInterval(schedulerTimer);
+      panicMidi(midiOutput);
       for (const timeoutId of displayTimeouts) clearTimeout(timeoutId);
       displayTimeouts.clear();
       if (audioContext) audioContext.close();
@@ -2360,6 +2393,7 @@
     document.getElementById('ring-distance').onchange = (e) => { e.target.value = formatNumericValue(getRingDistance()); applyLayout(); saveState(); };
     document.getElementById('ring-distance').oninput = applyLayout;
     document.getElementById('midi-output').onchange = (e) => {
+      panicMidi(midiOutput);
       preferredMidiOutputId = e.target.value;
       midiOutput = midiAccess && preferredMidiOutputId ? midiAccess.outputs.get(preferredMidiOutputId) || null : null;
       saveState();
