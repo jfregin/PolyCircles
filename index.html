@@ -1228,16 +1228,15 @@
       osc.frequency.value = freq;
       osc.type = 'sine';
       const volume = 0.2 * (normalizeVelocity(velocity) / 127);
-      const gateDuration = Math.max(0.0001, (gatePct / 100) * subDur);
-      const attack = Math.min(0.005, gateDuration / 3);
-      const release = Math.min(0.03, gateDuration / 3);
-      const releaseStart = time + gateDuration;
-      gain.gain.setValueAtTime(0.0001, time);
-      gain.gain.exponentialRampToValueAtTime(volume, time + attack);
-      gain.gain.setValueAtTime(volume, releaseStart);
-      gain.gain.exponentialRampToValueAtTime(0.001, releaseStart + release);
+      const release = Math.max(0.0001, (gatePct / 100) * subDur);
+      const attack = Math.min(0.005, release / 3);
+      const releaseStart = time + attack;
+      const releaseEnd = releaseStart + release;
+      gain.gain.setValueAtTime(0, time);
+      gain.gain.linearRampToValueAtTime(volume, releaseStart);
+      gain.gain.linearRampToValueAtTime(0, releaseEnd);
       osc.start(time);
-      osc.stop(releaseStart + release + 0.01);
+      osc.stop(releaseEnd);
     }
 
     async function setupMidi() {
