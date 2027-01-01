@@ -42,6 +42,7 @@
     canvas { display: block; cursor: pointer; }
     .view-toggle {
       position: absolute;
+      z-index: 5;
       top: 28px;
       right: 28px;
       padding: 6px 8px;
@@ -80,10 +81,14 @@
     .bar-value-input:focus { outline: none; border-color: #e94560; }
     .mod-matrix-toggle { top: 28px; right: 74px; padding: 6px; }
     .mod-matrix {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      z-index: 4;
       width: 500px;
       max-height: 220px;
       overflow: auto;
-      margin-top: 8px;
+      margin-top: 0;
       padding: 8px;
       color: #eee;
       background: #16213e;
@@ -310,7 +315,7 @@
     V = velocity bars, G = gate bars, C = probability bars (same key again hides);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
-    The bottom modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
+    The top modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
     following their playheads; the strip shows the linked ring's pattern as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
