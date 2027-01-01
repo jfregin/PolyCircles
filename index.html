@@ -277,6 +277,10 @@
             <input type="number" id="ring-distance" value="0.45" min="0.1" max="2.0" step="0.1">
           </div>
           <div class="field field-full">
+            <label>A2 Reference (Hz)</label>
+            <input type="number" id="reference-frequency" value="110" min="1" max="2000" step="0.1" title="Reference frequency for scientific tuning and fractional ratios">
+          </div>
+          <div class="field field-full">
             <label>MIDI Output</label>
             <select id="midi-output">
               <option value="">Click sound (no MIDI)</option>
@@ -356,7 +360,8 @@
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
     Cmd/Ctrl+Z undoes and Cmd/Ctrl+Shift+Z redoes completed edits and gestures.
-    All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
+    All settings persist across page reloads. Notes accept scientific notation (e.g. C4, F#3, Bb5)
+    or positive ratios (e.g. 11/10). The A2 reference sets tuning; MIDI ratios use pitch bend.
   </p>
 
   <script>
@@ -411,6 +416,9 @@
     const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Chance' };
 
     const NOTE_OFFSETS = { C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4, F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11 };
+    const REFERENCE_MIDI_NOTE = 45;
+    const STANDARD_A2_FREQUENCY = 110;
+    const MIDI_PITCH_BEND_RANGE_CENTS = 200;
 
     let rings = [];
     let selectedRingId = null;
@@ -479,20 +487,55 @@
       return `#${dr}${dg}${db}`;
     }
 
-    function noteToMidi(noteStr) {
-      const match = noteStr.match(/^([A-Ga-g][#bB]?)(-?\d+)$/);
+    function parseNote(noteStr) {
+      const value = String(noteStr).trim();
+      const ratio = value.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+      if (ratio) {
+        const numerator = Number(ratio[1]);
+        const denominator = Number(ratio[2]);
+        if (numerator > 0 && denominator > 0) return { ratio: numerator / denominator };
+        return null;
+      }
+      const match = value.match(/^([A-Ga-g][#bB]?)(-?\d+)$/);
       if (!match) return null;
       const name = match[1].toUpperCase();
       const octave = parseInt(match[2]);
       const offset = NOTE_OFFSETS[name];
       if (offset === undefined) return null;
-      return (octave + 1) * 12 + offset;
+      return { midi: (octave + 1) * 12 + offset };
+    }
+
+    function normalizeReferenceFrequency(value) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed > 0
+        ? Math.max(1, Math.min(2000, parsed))
+        : STANDARD_A2_FREQUENCY;
+    }
+
+    function getReferenceFrequency() {
+      const input = document.getElementById('reference-frequency');
+      return normalizeReferenceFrequency(input ? input.value : STANDARD_A2_FREQUENCY);
+    }
+
+    function noteToMidi(noteStr) {
+      const parsed = parseNote(noteStr);
+      return parsed && parsed.midi !== undefined ? parsed.midi : null;
     }
 
     function noteToFreq(noteStr) {
-      const midi = noteToMidi(noteStr);
-      if (midi === null) return 261.63;
-      return 440 * Math.pow(2, (midi - 69) / 12);
+      const parsed = parseNote(noteStr);
+      const reference = getReferenceFrequency();
+      if (!parsed) return reference * Math.pow(2, (60 - REFERENCE_MIDI_NOTE) / 12);
+      if (parsed.ratio !== undefined) return reference * parsed.ratio;
+      return reference * Math.pow(2, (parsed.midi - REFERENCE_MIDI_NOTE) / 12);
+    }
+
+    function frequencyToMidi(freq) {
+      if (!Number.isFinite(freq) || freq <= 0) return null;
+      const exact = REFERENCE_MIDI_NOTE + 12 * Math.log2(freq / STANDARD_A2_FREQUENCY);
+      const noteNumber = Math.max(0, Math.min(127, Math.round(exact)));
+      const noteFreq = STANDARD_A2_FREQUENCY * Math.pow(2, (noteNumber - REFERENCE_MIDI_NOTE) / 12);
+      return { noteNumber, cents: 1200 * Math.log2(freq / noteFreq) };
     }
 
     const STORAGE_KEY = 'polyrhythmic-circles-v1';
@@ -528,6 +571,7 @@
           ringScale: document.getElementById('ring-scale').value,
           ringWidth: document.getElementById('ring-width').value,
           ringDistance: document.getElementById('ring-distance').value,
+          referenceFrequency: document.getElementById('reference-frequency')?.value || String(STANDARD_A2_FREQUENCY),
           view: viewMode,
           modMatrixVisible: modMatrixVisible,
           drawTool: drawTool,
@@ -544,7 +588,8 @@
         ringCounter: state.ringCounter,
         soloRingId: state.soloRingId,
         globals: {
-          bpm: state.globals.bpm
+          bpm: state.globals.bpm,
+          referenceFrequency: state.globals.referenceFrequency
         }
       };
     }
@@ -617,6 +662,10 @@
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
           if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = state.globals.ringWidth;
           if (state.globals.ringDistance !== undefined) document.getElementById('ring-distance').value = state.globals.ringDistance;
+          const referenceInput = document.getElementById('reference-frequency');
+          if (referenceInput && state.globals.referenceFrequency !== undefined) {
+            referenceInput.value = normalizeReferenceFrequency(state.globals.referenceFrequency);
+          }
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (typeof state.globals.modMatrixVisible === 'boolean') modMatrixVisible = state.globals.modMatrixVisible;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
@@ -1309,14 +1358,20 @@
       select.value = match ? match.id : '';
     }
 
+    function sendMidiPitchBend(channel, cents, when) {
+      const value = Math.max(0, Math.min(16383, Math.round(8192 + (cents / MIDI_PITCH_BEND_RANGE_CENTS) * 8192)));
+      midiOutput.send([0xE0 | (channel & 0x0F), value & 0x7F, (value >> 7) & 0x7F], when);
+    }
+
     function sendMidiNote(channel, noteStr, audioTime, velocity, gatePct, subDur) {
-      const midi = noteToMidi(noteStr);
-      if (midi === null || !midiOutput) return;
-      const noteNumber = Math.max(0, Math.min(127, midi));
+      if (!parseNote(noteStr) || !midiOutput) return;
+      const mapped = frequencyToMidi(noteToFreq(noteStr));
+      if (!mapped) return;
       const midiVelocity = normalizeVelocity(velocity);
       const when = performance.now() + Math.max(0, (audioTime - audioContext.currentTime) * 1000);
-      midiOutput.send([0x90 | (channel & 0x0F), noteNumber, midiVelocity], when);
-      midiOutput.send([0x80 | (channel & 0x0F), noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
+      sendMidiPitchBend(channel, mapped.cents, when);
+      midiOutput.send([0x90 | (channel & 0x0F), mapped.noteNumber, midiVelocity], when);
+      midiOutput.send([0x80 | (channel & 0x0F), mapped.noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
     }
 
     function paramSourceId(ring, key) {
@@ -1773,7 +1828,7 @@
       if (ring && selectedCellIndex !== null) {
         const note = e.target.value.trim().toUpperCase();
         const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        if (noteToMidi(note) !== null) {
+        if (parseNote(note) !== null) {
           writeEffectiveRingParam(ring, 'notes', selectedCellIndex, subIdx, note);
           draw();
           saveState();
@@ -2271,6 +2326,12 @@
 
     document.getElementById('bpm').onchange = (e) => { e.target.value = getBPM(); draw(); saveState(); };
     document.getElementById('bpm').oninput = draw;
+    document.getElementById('reference-frequency').onchange = (e) => {
+      e.target.value = getReferenceFrequency();
+      draw();
+      saveState();
+    };
+    document.getElementById('reference-frequency').oninput = draw;
     document.getElementById('ring-scale').onchange = () => { applyLayout(); saveState(); };
     document.getElementById('ring-scale').oninput = applyLayout;
     document.getElementById('ring-width').onchange = () => { applyLayout(); saveState(); };
