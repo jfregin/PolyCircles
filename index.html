@@ -1,0 +1,1240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Polyrhythmic Circles</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: #1a1a2e;
+      color: #eee;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      min-height: 100vh;
+    }
+    button {
+      background: #e94560;
+      color: #fff;
+      border: none;
+      padding: 10px 24px;
+      font-family: inherit;
+      font-size: 0.85em;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    button:hover { background: #ff6b8a; }
+    .main-area {
+      display: flex;
+      gap: 20px;
+      align-items: flex-start;
+    }
+    .canvas-wrap {
+      background: #16213e;
+      padding: 20px;
+      border-radius: 8px;
+      border: 1px solid #0f3460;
+    }
+    canvas { display: block; cursor: pointer; }
+    .side-panel {
+      width: 200px;
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+    }
+    .panel-section {
+      background: #16213e;
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #0f3460;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .panel-section.visible { display: flex; }
+    .panel-section h3 { font-size: 0.85em; text-align: center; font-weight: 600; }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .field label { font-size: 0.7em; color: #888; }
+    .field input {
+      width: 100%;
+      padding: 6px 8px;
+      font-size: 0.8em;
+      background: #1a1a2e;
+      border: 1px solid #e94560;
+      color: #eee;
+      font-family: inherit;
+      border-radius: 4px;
+      text-align: center;
+    }
+    .field-full { grid-column: 1 / -1; }
+    .remove-btn { background: #533; padding: 8px; font-size: 0.75em; width: 100%; }
+    .remove-btn:hover { background: #755; }
+    .mute-btn { background: #2a3a5a; padding: 8px; font-size: 0.75em; width: 100%; }
+    .mute-btn:hover { background: #3a4a6a; }
+    .mute-btn.muted { background: #e94560; }
+    .solo-btn { background: #2a3a5a; padding: 8px; font-size: 0.75em; width: 100%; }
+    .solo-btn:hover { background: #3a4a6a; }
+    .solo-btn.soloed { background: #f5a623; color: #1a1a2e; }
+    .button-row {
+      display: flex;
+      gap: 6px;
+    }
+    .button-row button {
+      flex: 1;
+      padding: 6px 4px;
+      font-size: 0.7em;
+      width: auto;
+    }
+    .info {
+      margin-top: 15px;
+      color: #888;
+      font-size: 0.75em;
+      text-align: center;
+      max-width: 500px;
+    }
+  </style>
+</head>
+<body>
+  <div class="main-area">
+    <div class="canvas-wrap">
+      <canvas id="rings" width="500" height="500"></canvas>
+    </div>
+
+    <div class="side-panel">
+      <div class="panel-section visible" id="global-panel">
+        <h3>Global</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Tempo (BPM)</label>
+            <input type="number" id="bpm" value="120" min="20" max="300">
+          </div>
+          <div class="field">
+            <label>Ring Scale</label>
+            <input type="number" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
+          </div>
+          <div class="field">
+            <label>Inner Radius</label>
+            <input type="number" id="inner-radius" value="1.0" min="0.1" max="2.0" step="0.1">
+          </div>
+        </div>
+        <div class="button-row">
+          <button id="toggle">▶ Start</button>
+          <button id="view-toggle">View: Circles</button>
+        </div>
+      </div>
+      <div class="panel-section" id="ring-panel">
+        <h3 id="ring-title">Ring</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Cells</label>
+            <input type="number" id="ring-cells" value="3" min="1" max="64">
+          </div>
+          <div class="field">
+            <label>Cycle (beats)</label>
+            <input type="number" id="ring-cycle" value="4" min="0.25" max="64" step="0.25">
+          </div>
+          <div class="field">
+            <label>Rotate (cells)</label>
+            <input type="number" id="ring-rotation" value="0" min="-64" max="64" step="1">
+          </div>
+          <div class="field">
+            <label>Ring Prob %</label>
+            <input type="number" id="ring-prob" value="100" min="0" max="100">
+          </div>
+        </div>
+        <div class="button-row">
+          <button id="mute-ring" class="mute-btn">Mute</button>
+          <button id="solo-ring" class="solo-btn">Solo</button>
+          <button class="remove-btn" id="remove-ring">Remove</button>
+        </div>
+      </div>
+      <div class="panel-section" id="cell-panel">
+        <h3 id="cell-title">Cell</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label>Note</label>
+            <input type="text" id="cell-note" value="C4">
+          </div>
+          <div class="field">
+            <label>Subcells</label>
+            <input type="number" id="cell-subdiv" value="1" min="1" max="16">
+          </div>
+          <div class="field field-full">
+            <label>Probability %</label>
+            <input type="number" id="cell-prob" value="100" min="0" max="100">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="info">
+    Click a ring to select it and the cell under the cursor. Each ring has its own cycle length
+    and cell rotation. Probability 0–100% per ring and per cell — the effective chance is the
+    product of both; the playhead always advances, but sound only plays when the roll succeeds
+    (grey highlight = skipped). The view button switches between circular and row (timeline) view.
+    Hotkeys: A = add ring (or click the ⊕ at the center),
+    M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
+    ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
+    All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
+  </p>
+
+  <script>
+    const canvas = document.getElementById('rings');
+    const ctx = canvas.getContext('2d');
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+
+    const BASE_THICKNESS = 22;
+    const BASE_SPACING = 38;
+    const BASE_START_RADIUS = 55;
+    const SPACING_MULT = 0.6;
+    const MAX_CELLS = 64;
+    const MAX_SUBCELLS = 16;
+    const BORDER_WIDTH = 1.0;
+    const CELL_GAP_PX = 2;
+    const SUBGAP_PX = 1;
+    const CENTER_BUTTON_RADIUS = 14;
+    const CENTER_BUTTON_HIT_RADIUS = 20;
+    const CENTER_FLASH_DURATION = 250;
+    const ROW_MARGIN_X = 12;
+    const ROW_TOP = 52;
+    const ROW_GAP = 12;
+    const ROW_BUTTON_X = 26;
+    const ROW_BUTTON_Y = 26;
+    const DEFAULT_NOTE = 'C4';
+
+    const COLORS = ['#e94560', '#0f9960', '#f5a623', '#7b68ee', '#ff6b8a', '#4ecdc4', '#ff9f43', '#54a0ff'];
+
+    const NOTE_OFFSETS = { C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4, F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11 };
+
+    let rings = [];
+    let selectedRingId = null;
+    let selectedCellIndex = null;
+    let selectedSubcellIndex = null;
+    let ringCounter = 0;
+    let soloRingId = null;
+    let viewMode = 'circular';
+
+    let audioContext = null;
+    let isPlaying = false;
+    let schedulerTimer = null;
+    const ringStates = new Map();
+
+    const lookahead = 25.0;
+    const scheduleAheadTime = 0.1;
+
+    let RING_THICKNESS = BASE_THICKNESS;
+    let RING_SPACING = BASE_SPACING;
+    let START_RADIUS = BASE_START_RADIUS;
+
+    let centerButtonFlashStart = 0;
+    let centerButtonAnimating = false;
+
+    function flashCenterButton() {
+      centerButtonFlashStart = performance.now();
+      if (!centerButtonAnimating) {
+        centerButtonAnimating = true;
+        requestAnimationFrame(animateCenterButton);
+      }
+    }
+
+    function animateCenterButton() {
+      if (!centerButtonFlashStart || performance.now() - centerButtonFlashStart >= CENTER_FLASH_DURATION) {
+        centerButtonFlashStart = 0;
+        centerButtonAnimating = false;
+        draw();
+        return;
+      }
+      draw();
+      requestAnimationFrame(animateCenterButton);
+    }
+
+    function dimColor(hex, factor) {
+      const r = parseInt(hex.slice(1, 3), 16);
+      const g = parseInt(hex.slice(3, 5), 16);
+      const b = parseInt(hex.slice(5, 7), 16);
+      const dr = Math.round(r * factor).toString(16).padStart(2, '0');
+      const dg = Math.round(g * factor).toString(16).padStart(2, '0');
+      const db = Math.round(b * factor).toString(16).padStart(2, '0');
+      return `#${dr}${dg}${db}`;
+    }
+
+    function noteToMidi(noteStr) {
+      const match = noteStr.match(/^([A-Ga-g][#bB]?)(-?\d+)$/);
+      if (!match) return null;
+      const name = match[1].toUpperCase();
+      const octave = parseInt(match[2]);
+      const offset = NOTE_OFFSETS[name];
+      if (offset === undefined) return null;
+      return (octave + 1) * 12 + offset;
+    }
+
+    function noteToFreq(noteStr) {
+      const midi = noteToMidi(noteStr);
+      if (midi === null) return 261.63;
+      return 440 * Math.pow(2, (midi - 69) / 12);
+    }
+
+    const STORAGE_KEY = 'polyrhythmic-circles-v1';
+
+    function saveState() {
+      const state = {
+        rings: rings.map(r => ({
+          id: r.id,
+          numCells: r.numCells,
+          cycleBeats: r.cycleBeats,
+          rotation: r.rotation,
+          subdivisions: r.subdivisions,
+          probabilities: r.probabilities,
+          notes: r.notes,
+          color: r.color,
+          muted: r.muted,
+          probability: r.probability
+        })),
+        ringCounter,
+        soloRingId,
+        globals: {
+          bpm: document.getElementById('bpm').value,
+          ringScale: document.getElementById('ring-scale').value,
+          innerRadius: document.getElementById('inner-radius').value,
+          view: viewMode
+        }
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return false;
+        const state = JSON.parse(raw);
+        if (!state.rings || !Array.isArray(state.rings)) return false;
+
+        rings = state.rings.map(r => {
+          // Convert old flat format to nested per-subcell format
+          const notes = r.notes.map(n => Array.isArray(n) ? n : [n]);
+          const probabilities = r.probabilities.map(p => Array.isArray(p) ? p : [p]);
+          return { ...r, notes, probabilities, radius: 0, probability: r.probability !== undefined ? r.probability : 100 };
+        });
+        ringCounter = state.ringCounter || rings.length;
+        soloRingId = state.soloRingId || null;
+
+        if (state.globals) {
+          if (state.globals.bpm) document.getElementById('bpm').value = state.globals.bpm;
+          if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
+          if (state.globals.innerRadius) document.getElementById('inner-radius').value = state.globals.innerRadius;
+          if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
+        }
+
+        for (const ring of rings) {
+          ringStates.set(ring.id, {
+            schedCell: 0, schedSubcell: 0, nextNoteTime: 0,
+            dispCell: -1, dispSubcell: 0, dispTriggered: false
+          });
+        }
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function getRingScale() {
+      return parseFloat(document.getElementById('ring-scale').value) || 1.0;
+    }
+
+    function getInnerRadiusFactor() {
+      return parseFloat(document.getElementById('inner-radius').value) || 1.0;
+    }
+
+    function applyLayout() {
+      const scale = getRingScale();
+      RING_THICKNESS = BASE_THICKNESS * scale;
+      RING_SPACING = BASE_SPACING * scale * SPACING_MULT;
+      START_RADIUS = BASE_START_RADIUS * scale * getInnerRadiusFactor();
+      assignRadii();
+      draw();
+    }
+
+    function getBPM() {
+      return parseFloat(document.getElementById('bpm').value) || 120;
+    }
+
+    function getCycleDuration(ring) {
+      const secondsPerBeat = 60.0 / getBPM();
+      return ring.cycleBeats * secondsPerBeat;
+    }
+
+    function getCellDuration(ring) {
+      return getCycleDuration(ring) / ring.numCells;
+    }
+
+    function assignRadii() {
+      const sorted = [...rings].sort((a, b) => a.numCells - b.numCells || a.id - b.id);
+      sorted.forEach((ring, i) => {
+        ring.radius = START_RADIUS + i * RING_SPACING;
+      });
+    }
+
+    // Smallest cell count >= 3 not already used by an existing ring,
+    // so new rings stay low-cell but differ from each other.
+    function nextDefaultCellCount() {
+      const used = new Set(rings.map(r => r.numCells));
+      let n = 3;
+      while (used.has(n)) n++;
+      return n;
+    }
+
+    function addRing() {
+      ringCounter++;
+      const numCells = nextDefaultCellCount();
+      const ring = {
+        id: ringCounter,
+        numCells: numCells,
+        cycleBeats: 4,
+        rotation: 0,
+        subdivisions: new Array(numCells).fill(1),
+        probabilities: Array.from({ length: numCells }, () => [100]),
+        notes: Array.from({ length: numCells }, () => [DEFAULT_NOTE]),
+        color: COLORS[(ringCounter - 1) % COLORS.length],
+        muted: false,
+        probability: 100,
+        radius: 0
+      };
+      rings.push(ring);
+      ringStates.set(ring.id, {
+        schedCell: 0, schedSubcell: 0, nextNoteTime: 0,
+        dispCell: -1, dispSubcell: 0, dispTriggered: false
+      });
+      if (isPlaying && audioContext) {
+        // Start fresh instead of catching up from time 0 (which would fire a burst)
+        ringStates.get(ring.id).nextNoteTime = audioContext.currentTime + 0.1;
+      }
+      selectedRingId = ring.id;
+      selectedCellIndex = 0;
+      selectedSubcellIndex = 0;
+      assignRadii();
+      updatePanels();
+      draw();
+      saveState();
+    }
+
+    function removeRing(id) {
+      const idx = rings.findIndex(r => r.id === id);
+      rings = rings.filter(r => r.id !== id);
+      ringStates.delete(id);
+      if (selectedRingId === id) {
+        // Auto-select a nearby ring: the one at the same index, or the last one
+        if (rings.length > 0) {
+          const newIdx = Math.min(idx, rings.length - 1);
+          selectedRingId = rings[newIdx].id;
+          selectedCellIndex = 0;
+          selectedSubcellIndex = 0;
+        } else {
+          selectedRingId = null;
+          selectedCellIndex = null;
+          selectedSubcellIndex = null;
+        }
+      }
+      if (soloRingId === id) {
+        soloRingId = null;
+        for (const r of rings) r.muted = false;
+      }
+      assignRadii();
+      updatePanels();
+      draw();
+      saveState();
+    }
+
+    function setRingCellCount(ring, newCount) {
+      const oldSub = ring.subdivisions;
+      const oldProb = ring.probabilities;
+      const oldNotes = ring.notes;
+      ring.numCells = newCount;
+      ring.subdivisions = new Array(newCount).fill(1);
+      ring.probabilities = Array.from({ length: newCount }, () => [100]);
+      ring.notes = Array.from({ length: newCount }, () => [DEFAULT_NOTE]);
+      for (let i = 0; i < Math.min(oldSub.length, newCount); i++) {
+        ring.subdivisions[i] = oldSub[i];
+        const cellProbs = Array.isArray(oldProb[i]) ? oldProb[i] : [oldProb[i]];
+        ring.probabilities[i] = cellProbs;
+        // oldNotes[i] may be a flat string (old format) or an array (new format)
+        const cellNotes = Array.isArray(oldNotes[i]) ? oldNotes[i] : [oldNotes[i]];
+        ring.notes[i] = cellNotes;
+      }
+      if (selectedCellIndex !== null && selectedCellIndex >= newCount) {
+        selectedCellIndex = newCount - 1;
+      }
+      const state = ringStates.get(ring.id);
+      if (state.schedCell >= newCount) {
+        state.schedCell = 0;
+        state.schedSubcell = 0;
+      }
+    }
+
+    function getRingAtDistance(dist) {
+      for (const ring of rings) {
+        if (Math.abs(dist - ring.radius) <= RING_THICKNESS / 2 + 6) {
+          return ring;
+        }
+      }
+      return null;
+    }
+
+    function strokeArc(radius, color, thickness) {
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+      ctx.lineWidth = thickness;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    function strokeArcRange(radius, startAngle, endAngle, color, thickness, cap) {
+      if (endAngle <= startAngle) return;
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius, startAngle, endAngle);
+      ctx.lineCap = cap;
+      ctx.lineWidth = thickness;
+      ctx.strokeStyle = color;
+      ctx.stroke();
+    }
+
+    function getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb) {
+      if (isActiveSubTriggered) return [ring.color, ring.color];
+      if (isActiveSub) return ['#6a7a9a', '#3a4a6a'];
+      if (isSelectedSub) return ['#a0b0d0', '#4a5a7a'];
+      if (isSelectedCell) return ['#8aa0c0', '#3a4a6a'];
+      if (effectiveProb < 100) return ['#2a3a5a', '#1a2a4a'];
+      return ['#4a5a7a', '#2a3a5a'];
+    }
+
+    function rowRoundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      if (ctx.roundRect) {
+        ctx.roundRect(x, y, w, h, r);
+      } else {
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+    }
+
+    // Round caps with concentric centers: border and fill share the same arc
+    // endpoints, so their round caps are concentric and the border is uniform.
+    // Falls back to a filled sector with uniform border when too narrow.
+    function drawSegment(radius, thickness, startAngle, endAngle, fillColor, borderColor) {
+      if (endAngle <= startAngle) return;
+      const borderThick = thickness + BORDER_WIDTH * 2;
+      const capAngle = (borderThick / 2) / radius;
+      const width = endAngle - startAngle;
+
+      if (width > 1.5 * capAngle) {
+        const arcStart = startAngle + capAngle;
+        const arcEnd = endAngle - capAngle;
+        strokeArcRange(radius, arcStart, arcEnd, borderColor, borderThick, 'round');
+        strokeArcRange(radius, arcStart, arcEnd, fillColor, thickness, 'round');
+      } else {
+        // Narrow segment: filled sector with uniform border, square corners
+        const rOuter = radius + thickness / 2;
+        const rInner = radius - thickness / 2;
+        const bOuter = rOuter + BORDER_WIDTH;
+        const bInner = rInner - BORDER_WIDTH;
+
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, bOuter, startAngle, endAngle);
+        ctx.arc(centerX, centerY, bInner, endAngle, startAngle, true);
+        ctx.closePath();
+        ctx.fillStyle = borderColor;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, rOuter, startAngle, endAngle);
+        ctx.arc(centerX, centerY, rInner, endAngle, startAngle, true);
+        ctx.closePath();
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (viewMode === 'rows') {
+        drawRows();
+      } else {
+        drawCircular();
+      }
+      drawAddButton();
+    }
+
+    function drawCircular() {
+      for (const ring of rings) {
+        const radius = ring.radius;
+        const n = ring.numCells;
+        const state = ringStates.get(ring.id);
+        const isSelectedRing = ring.id === selectedRingId;
+        const ringProb = ring.probability !== undefined ? ring.probability : 100;
+        const cellAngle = (Math.PI * 2) / n;
+        const cellGap = CELL_GAP_PX / radius;
+        const halfGap = cellGap / 2;
+        const baseAngle = -Math.PI / 2;
+
+        strokeArc(radius, isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440', RING_THICKNESS);
+
+        const cellThickness = RING_THICKNESS - 6;
+
+        for (let i = 0; i < n; i++) {
+          const dataIndex = ((i + ring.rotation) % n + n) % n;
+          const cellStart = baseAngle + i * cellAngle + halfGap;
+          const cellEnd = baseAngle + (i + 1) * cellAngle - halfGap;
+          const subCount = ring.subdivisions[dataIndex];
+          const subAngle = (cellEnd - cellStart) / subCount;
+          const subGap = SUBGAP_PX / radius;
+          const isActiveCell = state && state.dispCell === i;
+          const isActiveTriggered = isActiveCell && state.dispTriggered;
+          const isSelectedCell = isSelectedRing && selectedCellIndex === dataIndex;
+          const cellProbs = ring.probabilities[dataIndex];
+          for (let j = 0; j < subCount; j++) {
+            const subStart = cellStart + j * subAngle + subGap / 2;
+            const subEnd = cellStart + (j + 1) * subAngle - subGap / 2;
+            const isActiveSub = isActiveCell && state.dispSubcell === j;
+            const isActiveSubTriggered = isActiveSub && isActiveTriggered;
+            const isSelectedSub = isSelectedCell && selectedSubcellIndex === j;
+            const prob = (cellProbs && cellProbs[j] !== undefined) ? cellProbs[j] : 100;
+            const effectiveProb = ringProb * prob / 100;
+            const [borderColor, fillColor] = getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb);
+
+            drawSegment(radius, cellThickness, subStart, subEnd, fillColor, borderColor);
+          }
+        }
+      }
+
+    }
+
+    function drawRowSegment(x, y, w, h, fillColor, borderColor) {
+      const r = Math.min(h / 2, w / 2);
+      rowRoundRect(x, y, w, h, r);
+      ctx.fillStyle = fillColor;
+      ctx.fill();
+      ctx.lineWidth = BORDER_WIDTH * 2;
+      ctx.strokeStyle = borderColor;
+      ctx.stroke();
+    }
+
+    function drawRows() {
+      if (rings.length === 0) return;
+      const sortedByRadius = [...rings].sort((a, b) => a.radius - b.radius);
+      const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
+      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
+      const rowPitch = RING_THICKNESS + ROW_GAP;
+      const cellH = RING_THICKNESS - 6;
+
+      sortedByRadius.forEach((ring, rowIndex) => {
+        const y = ROW_TOP + rowIndex * rowPitch;
+        const n = ring.numCells;
+        const state = ringStates.get(ring.id);
+        const isSelectedRing = ring.id === selectedRingId;
+        const ringProb = ring.probability !== undefined ? ring.probability : 100;
+        const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
+        const cellW = spanW / n;
+
+        rowRoundRect(ROW_MARGIN_X, y, spanW, RING_THICKNESS, RING_THICKNESS / 2);
+        ctx.fillStyle = isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440';
+        ctx.fill();
+
+        for (let i = 0; i < n; i++) {
+          const dataIndex = ((i + ring.rotation) % n + n) % n;
+          const cellX = ROW_MARGIN_X + i * cellW + CELL_GAP_PX / 2;
+          const innerW = cellW - CELL_GAP_PX;
+          if (innerW <= 0) continue;
+          const subCount = ring.subdivisions[dataIndex];
+          const subW = innerW / subCount;
+          const isActiveCell = state && state.dispCell === i;
+          const isActiveTriggered = isActiveCell && state.dispTriggered;
+          const isSelectedCell = isSelectedRing && selectedCellIndex === dataIndex;
+          const cellProbs = ring.probabilities[dataIndex];
+          for (let j = 0; j < subCount; j++) {
+            const subX = cellX + j * subW + SUBGAP_PX / 2;
+            const w = subW - SUBGAP_PX;
+            if (w <= 0) continue;
+            const isActiveSub = isActiveCell && state.dispSubcell === j;
+            const isActiveSubTriggered = isActiveSub && isActiveTriggered;
+            const isSelectedSub = isSelectedCell && selectedSubcellIndex === j;
+            const prob = (cellProbs && cellProbs[j] !== undefined) ? cellProbs[j] : 100;
+            const effectiveProb = ringProb * prob / 100;
+            const [borderColor, fillColor] = getSegmentColors(ring, isActiveSubTriggered, isActiveSub, isSelectedSub, isSelectedCell, effectiveProb);
+            drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
+          }
+        }
+      });
+    }
+
+    function drawAddButton() {
+      const bx = viewMode === 'circular' ? centerX : ROW_BUTTON_X;
+      const by = viewMode === 'circular' ? centerY : ROW_BUTTON_Y;
+      const flash = centerButtonFlashStart
+        ? Math.max(0, 1 - (performance.now() - centerButtonFlashStart) / CENTER_FLASH_DURATION)
+        : 0;
+      ctx.beginPath();
+      ctx.arc(bx, by, CENTER_BUTTON_RADIUS, 0, Math.PI * 2);
+      ctx.strokeStyle = '#4a5a7a';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      if (flash > 0) {
+        ctx.beginPath();
+        ctx.arc(bx, by, CENTER_BUTTON_RADIUS - 3, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(233, 69, 96, ${flash * 0.25})`;
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(bx, by, CENTER_BUTTON_RADIUS, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(233, 69, 96, ${flash})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(bx - 6, by);
+      ctx.lineTo(bx + 6, by);
+      ctx.moveTo(bx, by - 6);
+      ctx.lineTo(bx, by + 6);
+      ctx.strokeStyle = flash > 0.4 ? '#ffffff' : '#8aa0c0';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+
+    function playClick(time, freq) {
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+      osc.connect(gain);
+      gain.connect(audioContext.destination);
+      osc.frequency.value = freq;
+      osc.type = 'square';
+      gain.gain.setValueAtTime(0.2, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
+      osc.start(time);
+      osc.stop(time + 0.03);
+    }
+
+    function scheduler() {
+      const now = audioContext.currentTime;
+
+      for (const ring of rings) {
+        const state = ringStates.get(ring.id);
+        const n = ring.numCells;
+        const ringProb = ring.probability !== undefined ? ring.probability : 100;
+
+        while (state.nextNoteTime < now + scheduleAheadTime) {
+          const dataIndex = ((state.schedCell + ring.rotation) % n + n) % n;
+          const subCount = ring.subdivisions[dataIndex] || 1;
+          const cellProbs = ring.probabilities[dataIndex];
+          const prob = (cellProbs && cellProbs[state.schedSubcell] !== undefined) ? cellProbs[state.schedSubcell] : 100;
+          const subDur = getCellDuration(ring) / subCount;
+
+          const triggered = Math.random() * 100 < (ringProb * prob / 100);
+
+          if (triggered && !ring.muted) {
+            const cellNotes = ring.notes[dataIndex];
+            const note = (cellNotes && cellNotes[state.schedSubcell]) || DEFAULT_NOTE;
+            playClick(state.nextNoteTime, noteToFreq(note));
+          }
+
+          const fireTime = state.nextNoteTime;
+          const fireCell = state.schedCell;
+          const fireSub = state.schedSubcell;
+          setTimeout(() => {
+            state.dispCell = fireCell;
+            state.dispSubcell = fireSub;
+            state.dispTriggered = triggered;
+            draw();
+          }, (fireTime - now) * 1000);
+
+          state.nextNoteTime += subDur;
+
+          state.schedSubcell++;
+          if (state.schedSubcell >= subCount) {
+            state.schedSubcell = 0;
+            state.schedCell = (state.schedCell + 1) % n;
+          }
+        }
+      }
+    }
+
+    function start() {
+      audioContext = new (window.AudioContext || window.webkitAudioContext)();
+      isPlaying = true;
+      const now = audioContext.currentTime;
+
+      for (const ring of rings) {
+        const state = ringStates.get(ring.id);
+        state.schedCell = 0;
+        state.schedSubcell = 0;
+        state.dispCell = -1;
+        state.dispSubcell = 0;
+        state.dispTriggered = false;
+        state.nextNoteTime = now + 0.1;
+      }
+
+      schedulerTimer = setInterval(scheduler, lookahead);
+      document.getElementById('toggle').textContent = '■ Stop';
+      document.getElementById('toggle').style.background = '#533';
+    }
+
+    function stop() {
+      isPlaying = false;
+      clearInterval(schedulerTimer);
+      if (audioContext) audioContext.close();
+      audioContext = null;
+      for (const ring of rings) {
+        const state = ringStates.get(ring.id);
+        state.dispCell = -1;
+        state.dispSubcell = 0;
+        state.dispTriggered = false;
+      }
+      draw();
+      document.getElementById('toggle').textContent = '▶ Start';
+      document.getElementById('toggle').style.background = '#e94560';
+    }
+
+    function updatePanels() {
+      const ringPanel = document.getElementById('ring-panel');
+      const cellPanel = document.getElementById('cell-panel');
+
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (!ring) {
+        ringPanel.classList.remove('visible');
+        cellPanel.classList.remove('visible');
+        return;
+      }
+
+      ringPanel.classList.add('visible');
+      document.getElementById('ring-title').textContent = `Ring ${ring.id}`;
+      document.getElementById('ring-title').style.color = ring.color;
+      document.getElementById('ring-cells').value = ring.numCells;
+      document.getElementById('ring-cycle').value = ring.cycleBeats;
+      document.getElementById('ring-rotation').value = ring.rotation;
+      document.getElementById('ring-prob').value = ring.probability !== undefined ? ring.probability : 100;
+      const muteBtn = document.getElementById('mute-ring');
+      muteBtn.textContent = ring.muted ? 'Unmute' : 'Mute';
+      muteBtn.classList.toggle('muted', ring.muted);
+      const soloBtn = document.getElementById('solo-ring');
+      soloBtn.classList.toggle('soloed', soloRingId === ring.id);
+
+      if (selectedCellIndex !== null && selectedCellIndex < ring.numCells) {
+        cellPanel.classList.add('visible');
+        const subCount = ring.subdivisions[selectedCellIndex];
+        const subLabel = selectedSubcellIndex !== null && selectedSubcellIndex < subCount
+          ? ` · Subcell ${selectedSubcellIndex + 1}/${subCount}`
+          : '';
+        document.getElementById('cell-title').textContent = `Cell ${selectedCellIndex + 1}${subLabel}`;
+        document.getElementById('cell-title').style.color = ring.color;
+        const cellNotes = ring.notes[selectedCellIndex];
+        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        document.getElementById('cell-note').value = (cellNotes && cellNotes[subIdx]) || DEFAULT_NOTE;
+        document.getElementById('cell-subdiv').value = ring.subdivisions[selectedCellIndex];
+        const cellProbs = ring.probabilities[selectedCellIndex];
+        document.getElementById('cell-prob').value = (cellProbs && cellProbs[subIdx] !== undefined) ? cellProbs[subIdx] : 100;
+      } else {
+        cellPanel.classList.remove('visible');
+      }
+    }
+
+    function toggleSolo(ringId) {
+      if (soloRingId === ringId) {
+        soloRingId = null;
+        for (const r of rings) r.muted = false;
+      } else {
+        soloRingId = ringId;
+        for (const r of rings) r.muted = (r.id !== ringId);
+        const soloRing = rings.find(r => r.id === ringId);
+        if (soloRing) soloRing.muted = false;
+      }
+      updatePanels();
+      saveState();
+    }
+
+    document.getElementById('toggle').onclick = () => {
+      if (isPlaying) stop();
+      else start();
+    };
+    document.getElementById('remove-ring').onclick = () => {
+      if (selectedRingId !== null) removeRing(selectedRingId);
+    };
+    document.getElementById('mute-ring').onclick = () => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        ring.muted = !ring.muted;
+        if (ring.muted && soloRingId === ring.id) soloRingId = null;
+        updatePanels();
+        saveState();
+      }
+    };
+    document.getElementById('solo-ring').onclick = () => {
+      if (selectedRingId !== null) toggleSolo(selectedRingId);
+    };
+    document.getElementById('ring-cells').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        const newCount = Math.max(1, Math.min(MAX_CELLS, parseInt(e.target.value) || 4));
+        e.target.value = newCount;
+        setRingCellCount(ring, newCount);
+        assignRadii();
+        updatePanels();
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('ring-cycle').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        ring.cycleBeats = Math.max(0.25, Math.min(64, parseFloat(e.target.value) || 4));
+        e.target.value = ring.cycleBeats;
+        saveState();
+      }
+    };
+    document.getElementById('ring-rotation').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        ring.rotation = Math.round(parseFloat(e.target.value) || 0);
+        e.target.value = ring.rotation;
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('ring-prob').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        const val = Math.max(0, Math.min(100, parseInt(e.target.value) || 0));
+        e.target.value = val;
+        ring.probability = val;
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('cell-note').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring && selectedCellIndex !== null) {
+        const note = e.target.value.trim().toUpperCase();
+        if (noteToMidi(note) !== null) {
+          const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+          if (!ring.notes[selectedCellIndex]) ring.notes[selectedCellIndex] = [];
+          while (ring.notes[selectedCellIndex].length <= subIdx) {
+            ring.notes[selectedCellIndex].push(ring.notes[selectedCellIndex][0] || DEFAULT_NOTE);
+          }
+          ring.notes[selectedCellIndex][subIdx] = note;
+          saveState();
+        } else {
+          const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+          const cellNotes = ring.notes[selectedCellIndex];
+          e.target.value = (cellNotes && cellNotes[subIdx]) || DEFAULT_NOTE;
+        }
+      }
+    };
+    document.getElementById('cell-subdiv').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring && selectedCellIndex !== null) {
+        const val = Math.max(1, Math.min(MAX_SUBCELLS, parseInt(e.target.value) || 1));
+        e.target.value = val;
+        ring.subdivisions[selectedCellIndex] = val;
+        // Resize notes array for this cell; new subcells inherit from the first
+        if (!ring.notes[selectedCellIndex]) ring.notes[selectedCellIndex] = [DEFAULT_NOTE];
+        while (ring.notes[selectedCellIndex].length < val) {
+          ring.notes[selectedCellIndex].push(ring.notes[selectedCellIndex][0] || DEFAULT_NOTE);
+        }
+        ring.notes[selectedCellIndex].length = val;
+        // Resize probabilities array for this cell; new subcells inherit from the first
+        if (!ring.probabilities[selectedCellIndex]) ring.probabilities[selectedCellIndex] = [100];
+        while (ring.probabilities[selectedCellIndex].length < val) {
+          ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
+        }
+        ring.probabilities[selectedCellIndex].length = val;
+        if (selectedSubcellIndex !== null && selectedSubcellIndex >= val) {
+          selectedSubcellIndex = val - 1;
+        }
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('cell-prob').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring && selectedCellIndex !== null) {
+        const val = Math.max(0, Math.min(100, parseInt(e.target.value) || 0));
+        e.target.value = val;
+        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        if (!ring.probabilities[selectedCellIndex]) ring.probabilities[selectedCellIndex] = [100];
+        while (ring.probabilities[selectedCellIndex].length <= subIdx) {
+          ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
+        }
+        ring.probabilities[selectedCellIndex][subIdx] = val;
+        draw();
+        saveState();
+      }
+    };
+
+    function handleRowClick(x, y) {
+      const sortedByRadius = [...rings].sort((a, b) => a.radius - b.radius);
+      const rowPitch = RING_THICKNESS + ROW_GAP;
+      const rowIndex = Math.floor((y - ROW_TOP) / rowPitch);
+      const ring = sortedByRadius[rowIndex];
+
+      if (!ring || y < ROW_TOP || y > ROW_TOP + rowIndex * rowPitch + RING_THICKNESS) {
+        selectedRingId = null;
+        selectedCellIndex = null;
+        selectedSubcellIndex = null;
+        return;
+      }
+
+      selectedRingId = ring.id;
+      const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
+      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
+      const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
+      const relX = x - ROW_MARGIN_X;
+
+      if (relX < 0 || relX > spanW) {
+        selectedCellIndex = null;
+        selectedSubcellIndex = null;
+        return;
+      }
+
+      const n = ring.numCells;
+      const cellW = spanW / n;
+      const visualPos = Math.min(n - 1, Math.floor(relX / cellW));
+      const dataIndex = ((visualPos + ring.rotation) % n + n) % n;
+      selectedCellIndex = dataIndex;
+
+      const subCount = ring.subdivisions[dataIndex];
+      const subW = (cellW - CELL_GAP_PX) / subCount;
+      const relCellX = relX - visualPos * cellW - CELL_GAP_PX / 2;
+      const subPos = Math.floor(relCellX / subW);
+      selectedSubcellIndex = Math.max(0, Math.min(subCount - 1, subPos));
+    }
+
+    canvas.onclick = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const bx = viewMode === 'circular' ? centerX : ROW_BUTTON_X;
+      const by = viewMode === 'circular' ? centerY : ROW_BUTTON_Y;
+      if (Math.hypot(x - bx, y - by) <= CENTER_BUTTON_HIT_RADIUS) {
+        flashCenterButton();
+        addRing();
+        return;
+      }
+
+      if (viewMode === 'rows') {
+        handleRowClick(x, y);
+        updatePanels();
+        draw();
+        return;
+      }
+
+      const dx = x - centerX;
+      const dy = y - centerY;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const ring = getRingAtDistance(dist);
+
+      if (ring) {
+        selectedRingId = ring.id;
+        let angle = Math.atan2(dy, dx) + Math.PI / 2;
+        if (angle < 0) angle += Math.PI * 2;
+        const cellAngle = (Math.PI * 2) / ring.numCells;
+        const visualPos = Math.floor(angle / cellAngle) % ring.numCells;
+        const dataIndex = ((visualPos + ring.rotation) % ring.numCells + ring.numCells) % ring.numCells;
+        selectedCellIndex = dataIndex;
+
+        // Determine which subcell within the cell was clicked
+        const subCount = ring.subdivisions[dataIndex];
+        const cellStartAngle = visualPos * cellAngle;
+        const subAngle = cellAngle / subCount;
+        const subPos = Math.floor((angle - cellStartAngle) / subAngle) % subCount;
+        selectedSubcellIndex = Math.max(0, Math.min(subCount - 1, subPos));
+      } else {
+        selectedRingId = null;
+        selectedCellIndex = null;
+        selectedSubcellIndex = null;
+      }
+      updatePanels();
+      draw();
+    };
+
+    document.getElementById('bpm').onchange = () => { draw(); saveState(); };
+    document.getElementById('bpm').oninput = draw;
+    document.getElementById('ring-scale').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('ring-scale').oninput = applyLayout;
+    document.getElementById('inner-radius').onchange = () => { applyLayout(); saveState(); };
+    document.getElementById('inner-radius').oninput = applyLayout;
+
+    function updateViewToggle() {
+      document.getElementById('view-toggle').textContent = viewMode === 'circular' ? 'View: Circles' : 'View: Rows';
+    }
+    document.getElementById('view-toggle').onclick = () => {
+      viewMode = viewMode === 'circular' ? 'rows' : 'circular';
+      updateViewToggle();
+      draw();
+      saveState();
+    };
+
+    // Hotkeys: A = add ring, M = mute, S = solo, R = remove ring,
+    // 1-9 = set cell count, +/- = subcells of selected cell,
+    // Arrows: left/right = traverse subcells/cells, up/down = rings by radius
+    // (ignored while typing in inputs)
+    document.addEventListener('keydown', (e) => {
+      const tag = e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const key = e.key;
+
+      if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') {
+        e.preventDefault();
+        if (rings.length === 0) return;
+
+        if (key === 'ArrowLeft' || key === 'ArrowRight') {
+          // Traverse subcells within the current ring: move through subcells
+          // within a cell, then spill into the adjacent cell.
+          const ring = rings.find(r => r.id === selectedRingId);
+          if (!ring) return;
+          const n = ring.numCells;
+          const delta = key === 'ArrowRight' ? 1 : -1;
+
+          const dataIndex = selectedCellIndex !== null ? selectedCellIndex : 0;
+          const subCount = ring.subdivisions[dataIndex] || 1;
+          const currSub = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+          const visualPos = ((dataIndex - ring.rotation) % n + n) % n;
+
+          let newSub = currSub + delta;
+          let newVisualPos = visualPos;
+
+          if (newSub < 0) {
+            newVisualPos = (visualPos - 1 + n) % n;
+            const prevDataIndex = ((newVisualPos + ring.rotation) % n + n) % n;
+            newSub = (ring.subdivisions[prevDataIndex] || 1) - 1;
+          } else if (newSub >= subCount) {
+            newVisualPos = (visualPos + 1) % n;
+            newSub = 0;
+          }
+
+          selectedCellIndex = ((newVisualPos + ring.rotation) % n + n) % n;
+          selectedSubcellIndex = newSub;
+        } else {
+          // Move to next/previous ring by radius (up = outward, down = inward)
+          const sortedByRadius = [...rings].sort((a, b) => a.radius - b.radius);
+          const currIdx = sortedByRadius.findIndex(r => r.id === selectedRingId);
+          const delta = key === 'ArrowUp' ? 1 : -1;
+          const newIdx = (currIdx + delta + sortedByRadius.length) % sortedByRadius.length;
+          selectedRingId = sortedByRadius[newIdx].id;
+          if (selectedCellIndex === null || selectedCellIndex >= sortedByRadius[newIdx].numCells) {
+            selectedCellIndex = 0;
+          }
+          selectedSubcellIndex = 0;
+        }
+        updatePanels();
+        draw();
+        return;
+      }
+
+      if (key.toLowerCase() === 'a') {
+        addRing();
+        return;
+      }
+
+      if (selectedRingId === null) return;
+
+      const lower = key.toLowerCase();
+      if (lower === 'm') {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (ring) {
+          ring.muted = !ring.muted;
+          if (ring.muted && soloRingId === ring.id) soloRingId = null;
+          updatePanels();
+          saveState();
+        }
+      } else if (lower === 's') {
+        toggleSolo(selectedRingId);
+      } else if (lower === 'r') {
+        removeRing(selectedRingId);
+      } else if (/^[1-9]$/.test(key)) {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (ring) {
+          const newCount = parseInt(key);
+          ring.numCells = newCount;
+          ring.subdivisions = new Array(newCount).fill(1);
+          ring.probabilities = Array.from({ length: newCount }, () => [100]);
+          ring.notes = Array.from({ length: newCount }, () => [DEFAULT_NOTE]);
+          if (selectedCellIndex !== null && selectedCellIndex >= newCount) {
+            selectedCellIndex = newCount - 1;
+          }
+          selectedSubcellIndex = 0;
+          assignRadii();
+          updatePanels();
+          draw();
+          saveState();
+        }
+      } else if (key === '+' || key === '=') {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (ring && selectedCellIndex !== null) {
+          const newVal = Math.min(MAX_SUBCELLS, ring.subdivisions[selectedCellIndex] + 1);
+          ring.subdivisions[selectedCellIndex] = newVal;
+          if (!ring.notes[selectedCellIndex]) ring.notes[selectedCellIndex] = [DEFAULT_NOTE];
+          while (ring.notes[selectedCellIndex].length < newVal) {
+            ring.notes[selectedCellIndex].push(ring.notes[selectedCellIndex][0] || DEFAULT_NOTE);
+          }
+          if (!ring.probabilities[selectedCellIndex]) ring.probabilities[selectedCellIndex] = [100];
+          while (ring.probabilities[selectedCellIndex].length < newVal) {
+            ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
+          }
+          if (selectedSubcellIndex !== null && selectedSubcellIndex >= newVal) {
+            selectedSubcellIndex = newVal - 1;
+          }
+          updatePanels();
+          draw();
+          saveState();
+        }
+      } else if (key === '-' || key === '_') {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (ring && selectedCellIndex !== null) {
+          const newVal = Math.max(1, ring.subdivisions[selectedCellIndex] - 1);
+          ring.subdivisions[selectedCellIndex] = newVal;
+          if (ring.notes[selectedCellIndex]) {
+            ring.notes[selectedCellIndex].length = newVal;
+          }
+          if (ring.probabilities[selectedCellIndex]) {
+            ring.probabilities[selectedCellIndex].length = newVal;
+          }
+          if (selectedSubcellIndex !== null && selectedSubcellIndex >= newVal) {
+            selectedSubcellIndex = newVal - 1;
+          }
+          updatePanels();
+          draw();
+          saveState();
+        }
+      }
+    });
+
+    if (!loadState()) {
+      applyLayout();
+    } else {
+      applyLayout();
+      if (rings.length > 0) {
+        selectedRingId = rings[0].id;
+        selectedCellIndex = 0;
+        updatePanels();
+      }
+      draw();
+    }
+    updateViewToggle();
+  </script>
+</body>
+</html>
