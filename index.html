@@ -313,7 +313,7 @@
     The bottom modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
     following their playheads; the strip shows the linked ring's pattern as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
-    M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring, 1–9 = set cell count, +/- = subcells of selected cell,
+    M = mute, X = modulation matrix, S = solo, Backspace = remove ring, R = rotate ring (Shift+R = reverse), 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
     Enter applies a field and deselects it; Esc deselects the field, cell and ring.
     All settings persist across page reloads. Notes use scientific pitch notation (e.g. C4, F#3, Bb5).
@@ -1907,7 +1907,7 @@
       saveState();
     };
 
-    // Hotkeys: A = add ring, M = mute, X = modulation matrix, S = solo, Backspace = remove, R = rotate,
+    // Hotkeys: A = add ring, M = mute, X = modulation matrix, S = solo, Backspace = remove, R = rotate (Shift+R = reverse),
     // 1-9 = set cell count, +/- = subcells of selected cell,
     // Arrows: left/right = traverse subcells/cells, up/down = rings by radius
     // (ignored while typing in inputs)
@@ -2029,7 +2029,7 @@
       } else if (lower === 'r') {
         const ring = rings.find(r => r.id === selectedRingId);
         if (ring) {
-          ring.rotation = Math.max(-MAX_CELLS, Math.min(MAX_CELLS, ring.rotation + 1));
+          ring.rotation = Math.max(-MAX_CELLS, Math.min(MAX_CELLS, ring.rotation + (e.shiftKey ? -1 : 1)));
           updatePanels();
           draw();
           saveState();
