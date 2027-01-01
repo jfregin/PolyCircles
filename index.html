@@ -157,6 +157,7 @@
         </div>
         <div class="button-row">
           <button id="toggle">▶ Start</button>
+          <button id="draw-tool">Draw: Velocity</button>
         </div>
       </div>
       <div class="panel-section" id="ring-panel">
@@ -182,6 +183,10 @@
             <label>MIDI Ch</label>
             <input type="number" id="ring-midi-channel" value="1" min="1" max="16" step="1">
           </div>
+          <div class="field field-full">
+            <label>Name</label>
+            <input type="text" id="ring-name" value="" placeholder="Ring">
+          </div>
         </div>
         <div class="button-row">
           <button id="mute-ring" class="mute-btn">Mute</button>
@@ -200,9 +205,17 @@
             <label>Subcells</label>
             <input type="number" id="cell-subdiv" value="1" min="1" max="16">
           </div>
-          <div class="field field-full">
+          <div class="field">
             <label>Probability %</label>
             <input type="number" id="cell-prob" value="100" min="0" max="100">
+          </div>
+          <div class="field">
+            <label>Velocity</label>
+            <input type="number" id="cell-velocity" value="100" min="1" max="127" step="1">
+          </div>
+          <div class="field field-full">
+            <label>Gate %</label>
+            <input type="number" id="cell-gate" value="100" min="1" max="200" step="1">
           </div>
         </div>
       </div>
@@ -214,6 +227,8 @@
     and cell rotation. Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
+    In row view, drag vertically on cells to draw velocity or gate bars (Draw button switches).
+    Ring names appear in the ring panel and as row labels.
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
@@ -246,7 +261,6 @@
     const ADD_BUTTON_Y = 26;
     const DEFAULT_NOTE = 'C4';
     const DEFAULT_VELOCITY = 100;
-    const DEFAULT_GATE_SECONDS = 0.05;
 
     const COLORS = ['#e94560', '#0f9960', '#f5a623', '#7b68ee', '#ff6b8a', '#4ecdc4', '#ff9f43', '#54a0ff'];
 
@@ -259,6 +273,9 @@
     let ringCounter = 0;
     let soloRingId = null;
     let viewMode = 'circular';
+    let drawTool = 'velocity';
+    let paintState = null;
+    let suppressClick = false;
 
     let audioContext = null;
     let isPlaying = false;
@@ -337,6 +354,9 @@
           subdivisions: r.subdivisions,
           probabilities: r.probabilities,
           notes: r.notes,
+          velocities: r.velocities,
+          gates: r.gates,
+          name: r.name,
           color: r.color,
           muted: r.muted,
           probability: r.probability,
@@ -348,6 +368,7 @@
           bpm: document.getElementById('bpm').value,
           ringScale: document.getElementById('ring-scale').value,
           view: viewMode,
+          drawTool: drawTool,
           midiOutputId: preferredMidiOutputId
         }
       };
@@ -365,7 +386,9 @@
           // Convert old flat format to nested per-subcell format
           const notes = r.notes.map(n => Array.isArray(n) ? n : [n]);
           const probabilities = r.probabilities.map(p => Array.isArray(p) ? p : [p]);
-          return { ...r, notes, probabilities, radius: 0, probability: r.probability !== undefined ? r.probability : 100 };
+          const velocities = r.velocities || notes.map(cell => cell.map(() => DEFAULT_VELOCITY));
+          const gates = r.gates || notes.map(cell => cell.map(() => 100));
+          return { ...r, notes, probabilities, velocities, gates, radius: 0, probability: r.probability !== undefined ? r.probability : 100 };
         });
         ringCounter = state.ringCounter || rings.length;
         soloRingId = state.soloRingId || null;
@@ -381,6 +404,7 @@
           if (state.globals.ringScale) document.getElementById('ring-scale').value = state.globals.ringScale;
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
+          if (state.globals.drawTool === 'velocity' || state.globals.drawTool === 'gate') drawTool = state.globals.drawTool;
         }
 
         for (const ring of rings) {
@@ -457,6 +481,9 @@
         subdivisions: new Array(numCells).fill(1),
         probabilities: Array.from({ length: numCells }, () => [100]),
         notes: Array.from({ length: numCells }, () => [DEFAULT_NOTE]),
+        velocities: Array.from({ length: numCells }, () => [DEFAULT_VELOCITY]),
+        gates: Array.from({ length: numCells }, () => [100]),
+        name: '',
         color: COLORS[(ringCounter - 1) % COLORS.length],
         muted: false,
         probability: 100,
@@ -511,10 +538,14 @@
       const oldSub = ring.subdivisions;
       const oldProb = ring.probabilities;
       const oldNotes = ring.notes;
+      const oldVel = ring.velocities;
+      const oldGate = ring.gates;
       ring.numCells = newCount;
       ring.subdivisions = new Array(newCount).fill(1);
       ring.probabilities = Array.from({ length: newCount }, () => [100]);
       ring.notes = Array.from({ length: newCount }, () => [DEFAULT_NOTE]);
+      ring.velocities = Array.from({ length: newCount }, () => [DEFAULT_VELOCITY]);
+      ring.gates = Array.from({ length: newCount }, () => [100]);
       for (let i = 0; i < Math.min(oldSub.length, newCount); i++) {
         ring.subdivisions[i] = oldSub[i];
         const cellProbs = Array.isArray(oldProb[i]) ? oldProb[i] : [oldProb[i]];
@@ -522,6 +553,8 @@
         // oldNotes[i] may be a flat string (old format) or an array (new format)
         const cellNotes = Array.isArray(oldNotes[i]) ? oldNotes[i] : [oldNotes[i]];
         ring.notes[i] = cellNotes;
+        ring.velocities[i] = Array.isArray(oldVel[i]) ? oldVel[i] : [DEFAULT_VELOCITY];
+        ring.gates[i] = Array.isArray(oldGate[i]) ? oldGate[i] : [100];
       }
       if (selectedCellIndex !== null && selectedCellIndex >= newCount) {
         selectedCellIndex = newCount - 1;
@@ -530,6 +563,23 @@
       if (state.schedCell >= newCount) {
         state.schedCell = 0;
         state.schedSubcell = 0;
+      }
+    }
+
+    function resizeSubcellArrays(ring, cellIndex, val) {
+      const specs = [
+        ['notes', DEFAULT_NOTE],
+        ['probabilities', 100],
+        ['velocities', DEFAULT_VELOCITY],
+        ['gates', 100]
+      ];
+      for (const [key, fallback] of specs) {
+        if (!ring[key][cellIndex]) ring[key][cellIndex] = [fallback];
+        const arr = ring[key][cellIndex];
+        while (arr.length < val) {
+          arr.push(arr[0] !== undefined ? arr[0] : fallback);
+        }
+        arr.length = val;
       }
     }
 
@@ -699,6 +749,26 @@
       ctx.stroke();
     }
 
+    function drawRowToolBar(ring, seg, x, y, w, h) {
+      let value;
+      let color;
+      if (drawTool === 'velocity') {
+        const cellVel = ring.velocities[seg.dataIndex];
+        value = (cellVel && cellVel[seg.subIndex] !== undefined) ? cellVel[seg.subIndex] : DEFAULT_VELOCITY;
+        color = ring.color;
+      } else {
+        const cellGate = ring.gates[seg.dataIndex];
+        value = (cellGate && cellGate[seg.subIndex] !== undefined) ? cellGate[seg.subIndex] : 100;
+        color = '#4ecdc4';
+      }
+      const maxValue = drawTool === 'velocity' ? 127 : 100;
+      const barH = (Math.min(value, maxValue) / maxValue) * h;
+      ctx.globalAlpha = 0.45;
+      ctx.fillStyle = color;
+      ctx.fillRect(x + 1, y + h - barH, Math.max(0, w - 2), barH);
+      ctx.globalAlpha = 1;
+    }
+
     // Rows are displayed with the largest radius on top, so ArrowUp/Down
     // (which move outward/inward by radius) follow the visual row order.
     function getRowsOrderedRings() {
@@ -713,6 +783,8 @@
       const rowPitch = RING_THICKNESS + ROW_GAP;
       const cellH = RING_THICKNESS - 6;
 
+      ctx.font = '8px sans-serif';
+      ctx.textAlign = 'left';
       orderedRings.forEach((ring, rowIndex) => {
         const y = ROW_TOP + rowIndex * rowPitch;
         const n = ring.numCells;
@@ -720,6 +792,9 @@
         const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
         const cellW = spanW / n;
         const innerW = cellW - CELL_GAP_PX;
+
+        ctx.fillStyle = '#8a94a6';
+        ctx.fillText(ringLabel(ring), ROW_MARGIN_X, y - 3);
 
         rowRoundRect(ROW_MARGIN_X, y, spanW, RING_THICKNESS, RING_THICKNESS / 2);
         ctx.fillStyle = isSelectedRing ? dimColor(ring.color, 0.3) : '#0f2440';
@@ -734,6 +809,7 @@
           if (w <= 0) continue;
           const [borderColor, fillColor] = getSegmentColors(seg);
           drawRowSegment(subX, y + 3, w, cellH, fillColor, borderColor);
+          drawRowToolBar(ring, seg, subX, y + 3, w, cellH);
         }
       });
     }
@@ -770,14 +846,14 @@
       ctx.stroke();
     }
 
-    function playClick(time, freq) {
+    function playClick(time, freq, velocity) {
       const osc = audioContext.createOscillator();
       const gain = audioContext.createGain();
       osc.connect(gain);
       gain.connect(audioContext.destination);
       osc.frequency.value = freq;
       osc.type = 'square';
-      gain.gain.setValueAtTime(0.2, time);
+      gain.gain.setValueAtTime(0.2 * (velocity / 127), time);
       gain.gain.exponentialRampToValueAtTime(0.001, time + 0.03);
       osc.start(time);
       osc.stop(time + 0.03);
@@ -821,13 +897,13 @@
       select.value = match ? match.id : '';
     }
 
-    function sendMidiNote(channel, noteStr, audioTime) {
+    function sendMidiNote(channel, noteStr, audioTime, velocity, gatePct, subDur) {
       const midi = noteToMidi(noteStr);
       if (midi === null || !midiOutput) return;
       const noteNumber = Math.max(0, Math.min(127, midi));
       const when = performance.now() + Math.max(0, (audioTime - audioContext.currentTime) * 1000);
-      midiOutput.send([0x90 | (channel & 0x0F), noteNumber, DEFAULT_VELOCITY], when);
-      midiOutput.send([0x80 | (channel & 0x0F), noteNumber, 0], when + DEFAULT_GATE_SECONDS * 1000);
+      midiOutput.send([0x90 | (channel & 0x0F), noteNumber, velocity], when);
+      midiOutput.send([0x80 | (channel & 0x0F), noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
     }
 
     function isRingAudible(ring) {
@@ -854,10 +930,14 @@
           if (triggered && isRingAudible(ring)) {
             const cellNotes = ring.notes[dataIndex];
             const note = (cellNotes && cellNotes[state.schedSubcell]) || DEFAULT_NOTE;
+            const cellVel = ring.velocities[dataIndex];
+            const velocity = (cellVel && cellVel[state.schedSubcell] !== undefined) ? cellVel[state.schedSubcell] : DEFAULT_VELOCITY;
+            const cellGate = ring.gates[dataIndex];
+            const gatePct = (cellGate && cellGate[state.schedSubcell] !== undefined) ? cellGate[state.schedSubcell] : 100;
             if (midiOutput) {
-              sendMidiNote(ring.midiChannel, note, state.nextNoteTime);
+              sendMidiNote(ring.midiChannel, note, state.nextNoteTime, velocity, gatePct, subDur);
             } else {
-              playClick(state.nextNoteTime, noteToFreq(note));
+              playClick(state.nextNoteTime, noteToFreq(note), velocity);
             }
           }
 
@@ -923,6 +1003,10 @@
       document.getElementById('toggle').style.background = '#e94560';
     }
 
+    function ringLabel(ring) {
+      return ring.name || `Ring ${ring.id}`;
+    }
+
     function updatePanels() {
       const ringPanel = document.getElementById('ring-panel');
       const cellPanel = document.getElementById('cell-panel');
@@ -935,7 +1019,9 @@
       }
 
       ringPanel.classList.add('visible');
-      document.getElementById('ring-title').textContent = `Ring ${ring.id}`;
+      document.getElementById('ring-title').textContent = ringLabel(ring);
+      document.getElementById('ring-name').value = ring.name || '';
+      document.getElementById('ring-name').placeholder = `Ring ${ring.id}`;
       document.getElementById('ring-title').style.color = ring.color;
       document.getElementById('ring-cells').value = ring.numCells;
       document.getElementById('ring-cycle').value = ring.cycleBeats;
@@ -962,6 +1048,10 @@
         document.getElementById('cell-subdiv').value = ring.subdivisions[selectedCellIndex];
         const cellProbs = ring.probabilities[selectedCellIndex];
         document.getElementById('cell-prob').value = (cellProbs && cellProbs[subIdx] !== undefined) ? cellProbs[subIdx] : 100;
+        const cellVel = ring.velocities[selectedCellIndex];
+        document.getElementById('cell-velocity').value = (cellVel && cellVel[subIdx] !== undefined) ? cellVel[subIdx] : DEFAULT_VELOCITY;
+        const cellGate = ring.gates[selectedCellIndex];
+        document.getElementById('cell-gate').value = (cellGate && cellGate[subIdx] !== undefined) ? cellGate[subIdx] : 100;
       } else {
         cellPanel.classList.remove('visible');
       }
@@ -1040,6 +1130,16 @@
         saveState();
       }
     };
+    document.getElementById('ring-name').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring) {
+        ring.name = e.target.value.trim();
+        e.target.value = ring.name;
+        updatePanels();
+        draw();
+        saveState();
+      }
+    };
     document.getElementById('cell-note').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
@@ -1065,18 +1165,7 @@
         const val = Math.max(1, Math.min(MAX_SUBCELLS, parseInt(e.target.value) || 1));
         e.target.value = val;
         ring.subdivisions[selectedCellIndex] = val;
-        // Resize notes array for this cell; new subcells inherit from the first
-        if (!ring.notes[selectedCellIndex]) ring.notes[selectedCellIndex] = [DEFAULT_NOTE];
-        while (ring.notes[selectedCellIndex].length < val) {
-          ring.notes[selectedCellIndex].push(ring.notes[selectedCellIndex][0] || DEFAULT_NOTE);
-        }
-        ring.notes[selectedCellIndex].length = val;
-        // Resize probabilities array for this cell; new subcells inherit from the first
-        if (!ring.probabilities[selectedCellIndex]) ring.probabilities[selectedCellIndex] = [100];
-        while (ring.probabilities[selectedCellIndex].length < val) {
-          ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
-        }
-        ring.probabilities[selectedCellIndex].length = val;
+        resizeSubcellArrays(ring, selectedCellIndex, val);
         if (selectedSubcellIndex !== null && selectedSubcellIndex >= val) {
           selectedSubcellIndex = val - 1;
         }
@@ -1095,6 +1184,36 @@
           ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
         }
         ring.probabilities[selectedCellIndex][subIdx] = val;
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('cell-velocity').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring && selectedCellIndex !== null) {
+        const val = Math.max(1, Math.min(127, parseInt(e.target.value) || DEFAULT_VELOCITY));
+        e.target.value = val;
+        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        if (!ring.velocities[selectedCellIndex]) ring.velocities[selectedCellIndex] = [DEFAULT_VELOCITY];
+        while (ring.velocities[selectedCellIndex].length <= subIdx) {
+          ring.velocities[selectedCellIndex].push(ring.velocities[selectedCellIndex][0] !== undefined ? ring.velocities[selectedCellIndex][0] : DEFAULT_VELOCITY);
+        }
+        ring.velocities[selectedCellIndex][subIdx] = val;
+        draw();
+        saveState();
+      }
+    };
+    document.getElementById('cell-gate').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (ring && selectedCellIndex !== null) {
+        const val = Math.max(1, Math.min(200, parseInt(e.target.value) || 100));
+        e.target.value = val;
+        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        if (!ring.gates[selectedCellIndex]) ring.gates[selectedCellIndex] = [100];
+        while (ring.gates[selectedCellIndex].length <= subIdx) {
+          ring.gates[selectedCellIndex].push(ring.gates[selectedCellIndex][0] !== undefined ? ring.gates[selectedCellIndex][0] : 100);
+        }
+        ring.gates[selectedCellIndex][subIdx] = val;
         draw();
         saveState();
       }
@@ -1138,7 +1257,84 @@
       selectedSubcellIndex = Math.max(0, Math.min(subCount - 1, subPos));
     }
 
+    function rowSegmentAt(x, y) {
+      if (rings.length === 0) return null;
+      const orderedRings = getRowsOrderedRings();
+      const rowPitch = RING_THICKNESS + ROW_GAP;
+      const rowIndex = Math.floor((y - ROW_TOP) / rowPitch);
+      const ring = orderedRings[rowIndex];
+      if (!ring) return null;
+      const rowTop = ROW_TOP + rowIndex * rowPitch;
+      if (y < rowTop || y > rowTop + RING_THICKNESS) return null;
+      const maxCycle = Math.max(...rings.map(r => r.cycleBeats));
+      const rowWidth = canvas.width - 2 * ROW_MARGIN_X;
+      const spanW = (ring.cycleBeats / maxCycle) * rowWidth;
+      const relX = x - ROW_MARGIN_X;
+      if (relX < 0 || relX > spanW) return null;
+      const n = ring.numCells;
+      const cellW = spanW / n;
+      const visualPos = Math.min(n - 1, Math.floor(relX / cellW));
+      const dataIndex = ((visualPos + ring.rotation) % n + n) % n;
+      const subCount = ring.subdivisions[dataIndex];
+      const subW = (cellW - CELL_GAP_PX) / subCount;
+      const relCellX = relX - visualPos * cellW - CELL_GAP_PX / 2;
+      const subIndex = Math.max(0, Math.min(subCount - 1, Math.floor(relCellX / subW)));
+      const cellH = RING_THICKNESS - 6;
+      const frac = (rowTop + 3 + cellH - y) / cellH;
+      return { ring, dataIndex, subIndex, subCount, frac };
+    }
+
+    function paintAt(x, y) {
+      const target = rowSegmentAt(x, y);
+      if (!target) return;
+      const { ring, dataIndex, subIndex, frac } = target;
+      if (drawTool === 'velocity') {
+        if (!ring.velocities[dataIndex]) ring.velocities[dataIndex] = [DEFAULT_VELOCITY];
+        while (ring.velocities[dataIndex].length <= subIndex) ring.velocities[dataIndex].push(DEFAULT_VELOCITY);
+        ring.velocities[dataIndex][subIndex] = Math.max(1, Math.min(127, Math.round(frac * 127)));
+      } else {
+        if (!ring.gates[dataIndex]) ring.gates[dataIndex] = [100];
+        while (ring.gates[dataIndex].length <= subIndex) ring.gates[dataIndex].push(100);
+        ring.gates[dataIndex][subIndex] = Math.max(1, Math.min(200, Math.round(frac * 100)));
+      }
+      updatePanels();
+      draw();
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      suppressClick = false;
+      paintState = { startX: e.clientX - rect.left, startY: e.clientY - rect.top, painting: false };
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (!paintState) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      if (!paintState.painting) {
+        if (viewMode !== 'rows') return;
+        if (Math.hypot(x - paintState.startX, y - paintState.startY) < 4) return;
+        paintState.painting = true;
+      }
+      paintAt(x, y);
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (!paintState) return;
+      const wasPainting = paintState.painting;
+      paintState = null;
+      if (wasPainting) {
+        suppressClick = true;
+        saveState();
+      }
+    });
+
     canvas.onclick = (e) => {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -1202,6 +1398,15 @@
       document.getElementById('icon-rows').style.display = viewMode === 'circular' ? '' : 'none';
       document.getElementById('view-toggle').title = viewMode === 'circular' ? 'Switch to row view' : 'Switch to circle view';
     }
+    function updateDrawToolButton() {
+      document.getElementById('draw-tool').textContent = drawTool === 'velocity' ? 'Draw: Velocity' : 'Draw: Gate';
+    }
+    document.getElementById('draw-tool').onclick = () => {
+      drawTool = drawTool === 'velocity' ? 'gate' : 'velocity';
+      updateDrawToolButton();
+      draw();
+      saveState();
+    };
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
       updateViewToggle();
@@ -1319,14 +1524,7 @@
         if (ring && selectedCellIndex !== null) {
           const newVal = Math.min(MAX_SUBCELLS, ring.subdivisions[selectedCellIndex] + 1);
           ring.subdivisions[selectedCellIndex] = newVal;
-          if (!ring.notes[selectedCellIndex]) ring.notes[selectedCellIndex] = [DEFAULT_NOTE];
-          while (ring.notes[selectedCellIndex].length < newVal) {
-            ring.notes[selectedCellIndex].push(ring.notes[selectedCellIndex][0] || DEFAULT_NOTE);
-          }
-          if (!ring.probabilities[selectedCellIndex]) ring.probabilities[selectedCellIndex] = [100];
-          while (ring.probabilities[selectedCellIndex].length < newVal) {
-            ring.probabilities[selectedCellIndex].push(ring.probabilities[selectedCellIndex][0] !== undefined ? ring.probabilities[selectedCellIndex][0] : 100);
-          }
+          resizeSubcellArrays(ring, selectedCellIndex, newVal);
           if (selectedSubcellIndex !== null && selectedSubcellIndex >= newVal) {
             selectedSubcellIndex = newVal - 1;
           }
@@ -1339,12 +1537,7 @@
         if (ring && selectedCellIndex !== null) {
           const newVal = Math.max(1, ring.subdivisions[selectedCellIndex] - 1);
           ring.subdivisions[selectedCellIndex] = newVal;
-          if (ring.notes[selectedCellIndex]) {
-            ring.notes[selectedCellIndex].length = newVal;
-          }
-          if (ring.probabilities[selectedCellIndex]) {
-            ring.probabilities[selectedCellIndex].length = newVal;
-          }
+          resizeSubcellArrays(ring, selectedCellIndex, newVal);
           if (selectedSubcellIndex !== null && selectedSubcellIndex >= newVal) {
             selectedSubcellIndex = newVal - 1;
           }
@@ -1367,6 +1560,7 @@
       draw();
     }
     updateViewToggle();
+    updateDrawToolButton();
     setupMidi();
   </script>
 </body>
