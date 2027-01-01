@@ -56,6 +56,9 @@
     .draw-tool { top: auto; bottom: 28px; }
     .strip-arrow { top: auto; bottom: 28px; right: 105px; left: auto; padding: 4px 8px; }
     #ring-title { cursor: text; }
+    .link-checks { flex-direction: row; gap: 10px; align-items: center; }
+    .link-checks label { display: flex; align-items: center; gap: 4px; }
+    .link-checks input[type="checkbox"] { width: auto; padding: 0; margin: 0; background: none; border: none; }
     .side-panel {
       width: 200px;
       display: flex;
@@ -187,6 +190,17 @@
             <label>MIDI Ch</label>
             <input type="number" id="ring-midi-channel" value="1" min="1" max="16" step="1">
           </div>
+          <div class="field field-full">
+            <label>Link to</label>
+            <select id="ring-link">
+              <option value="">None</option>
+            </select>
+          </div>
+          <div class="field field-full link-checks">
+            <label><input type="checkbox" id="link-notes"> Notes</label>
+            <label><input type="checkbox" id="link-velocity"> Velocity</label>
+            <label><input type="checkbox" id="link-gate"> Gate</label>
+          </div>
         </div>
         <div class="button-row">
           <button id="mute-ring" class="mute-btn">Mute</button>
@@ -231,6 +245,8 @@
     click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
     the arrow at the bottom right also hides/shows the strip.
     Click the ring title to rename a ring; names also appear as row labels.
+    Link a ring to another in the ring panel to share notes, velocity and gate live
+    (individually toggleable); the strip shows the link as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
@@ -368,7 +384,11 @@
           color: r.color,
           muted: r.muted,
           probability: r.probability,
-          midiChannel: r.midiChannel
+          midiChannel: r.midiChannel,
+          linkSourceId: r.linkSourceId,
+          linkNotes: r.linkNotes,
+          linkVelocity: r.linkVelocity,
+          linkGate: r.linkGate
         })),
         ringCounter,
         soloRingId,
@@ -406,6 +426,10 @@
         }
         for (const ring of rings) {
           if (ring.midiChannel === undefined) ring.midiChannel = nextDefaultMidiChannel();
+          if (ring.linkSourceId === undefined) ring.linkSourceId = null;
+          if (ring.linkNotes === undefined) ring.linkNotes = true;
+          if (ring.linkVelocity === undefined) ring.linkVelocity = true;
+          if (ring.linkGate === undefined) ring.linkGate = true;
         }
 
         if (state.globals) {
@@ -498,6 +522,10 @@
         muted: false,
         probability: 100,
         midiChannel: midiChannel,
+        linkSourceId: null,
+        linkNotes: true,
+        linkVelocity: true,
+        linkGate: true,
         radius: 0
       };
       rings.push(ring);
@@ -537,6 +565,9 @@
       }
       if (soloRingId === id) {
         soloRingId = null;
+      }
+      for (const r of rings) {
+        if (r.linkSourceId === id) r.linkSourceId = null;
       }
       assignRadii();
       updatePanels();
@@ -896,6 +927,29 @@
       midiOutput.send([0x80 | (channel & 0x0F), noteNumber, 0], when + (gatePct / 100) * subDur * 1000);
     }
 
+    function linkFlagKey(key) {
+      return key === 'notes' ? 'linkNotes' : key === 'velocities' ? 'linkVelocity' : 'linkGate';
+    }
+
+    function paramDefault(key) {
+      return key === 'notes' ? DEFAULT_NOTE : key === 'velocities' ? DEFAULT_VELOCITY : 100;
+    }
+
+    function effectiveRingParam(ring, key, dataIndex, subIndex) {
+      const source = ring.linkSourceId !== null ? rings.find(r => r.id === ring.linkSourceId) : null;
+      if (source && source.id !== ring.id && ring[linkFlagKey(key)]) {
+        const srcCell = dataIndex % source.numCells;
+        const srcSubCount = source.subdivisions[srcCell] || 1;
+        const srcSub = subIndex % srcSubCount;
+        const arr = source[key] && source[key][srcCell];
+        if (arr && arr[srcSub] !== undefined) return arr[srcSub];
+        if (arr && arr[0] !== undefined) return arr[0];
+      }
+      const own = ring[key] && ring[key][dataIndex];
+      const value = own && own[subIndex] !== undefined ? own[subIndex] : own && own[0];
+      return value !== undefined ? value : paramDefault(key);
+    }
+
     function isRingAudible(ring) {
       return !ring.muted && (soloRingId === null || soloRingId === ring.id);
     }
@@ -918,12 +972,9 @@
           const triggered = Math.random() * 100 < (ringProb * prob / 100);
 
           if (triggered && isRingAudible(ring)) {
-            const cellNotes = ring.notes[dataIndex];
-            const note = (cellNotes && cellNotes[state.schedSubcell]) || DEFAULT_NOTE;
-            const cellVel = ring.velocities[dataIndex];
-            const velocity = (cellVel && cellVel[state.schedSubcell] !== undefined) ? cellVel[state.schedSubcell] : DEFAULT_VELOCITY;
-            const cellGate = ring.gates[dataIndex];
-            const gatePct = (cellGate && cellGate[state.schedSubcell] !== undefined) ? cellGate[state.schedSubcell] : 100;
+            const note = effectiveRingParam(ring, 'notes', dataIndex, state.schedSubcell);
+            const velocity = effectiveRingParam(ring, 'velocities', dataIndex, state.schedSubcell);
+            const gatePct = effectiveRingParam(ring, 'gates', dataIndex, state.schedSubcell);
             if (midiOutput) {
               sendMidiNote(ring.midiChannel, note, state.nextNoteTime, velocity, gatePct, subDur);
             } else {
@@ -1016,6 +1067,26 @@
       document.getElementById('ring-rotation').value = ring.rotation;
       document.getElementById('ring-prob').value = ring.probability !== undefined ? ring.probability : 100;
       document.getElementById('ring-midi-channel').value = (ring.midiChannel || 0) + 1;
+      const linkSelect = document.getElementById('ring-link');
+      linkSelect.innerHTML = '';
+      const noneOption = document.createElement('option');
+      noneOption.value = '';
+      noneOption.textContent = 'None';
+      linkSelect.appendChild(noneOption);
+      for (const other of rings) {
+        if (other.id === ring.id) continue;
+        const option = document.createElement('option');
+        option.value = other.id;
+        option.textContent = ringLabel(other);
+        linkSelect.appendChild(option);
+      }
+      const hasSource = ring.linkSourceId !== null && rings.some(r => r.id === ring.linkSourceId);
+      linkSelect.value = hasSource ? String(ring.linkSourceId) : '';
+      for (const [id, key] of [['link-notes', 'linkNotes'], ['link-velocity', 'linkVelocity'], ['link-gate', 'linkGate']]) {
+        const box = document.getElementById(id);
+        box.checked = ring[key] !== false;
+        box.disabled = !hasSource;
+      }
       const muteBtn = document.getElementById('mute-ring');
       muteBtn.textContent = ring.muted ? 'Unmute' : 'Mute';
       muteBtn.classList.toggle('muted', ring.muted);
@@ -1127,6 +1198,28 @@
       draw();
       saveState();
     });
+    document.getElementById('ring-link').onchange = (e) => {
+      const ring = rings.find(r => r.id === selectedRingId);
+      if (!ring) return;
+      ring.linkSourceId = e.target.value ? parseInt(e.target.value) : null;
+      if (ring.linkSourceId !== null && !ring.linkNotes && !ring.linkVelocity && !ring.linkGate) {
+        ring.linkNotes = true;
+        ring.linkVelocity = true;
+        ring.linkGate = true;
+      }
+      updatePanels();
+      draw();
+      saveState();
+    };
+    for (const [id, key] of [['link-notes', 'linkNotes'], ['link-velocity', 'linkVelocity'], ['link-gate', 'linkGate']]) {
+      document.getElementById(id).onchange = (e) => {
+        const ring = rings.find(r => r.id === selectedRingId);
+        if (!ring) return;
+        ring[key] = e.target.checked;
+        draw();
+        saveState();
+      };
+    }
     document.getElementById('cell-note').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
@@ -1285,12 +1378,13 @@
         return;
       }
       const { ring, bars } = layout;
+      const source = ring.linkSourceId !== null ? rings.find(r => r.id === ring.linkSourceId) : null;
+      const linkLabel = source && source.id !== ring.id ? ` ← ${ringLabel(source)}` : '';
       ctx.fillStyle = '#8a94a6';
-      ctx.fillText(`${ringLabel(ring)} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
+      ctx.fillText(`${ringLabel(ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
       for (const bar of bars) {
-        const arr = drawTool === 'velocity' ? ring.velocities[bar.dataIndex] : ring.gates[bar.dataIndex];
-        const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
-        const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
+        const key = drawTool === 'velocity' ? 'velocities' : 'gates';
+        const value = effectiveRingParam(ring, key, bar.dataIndex, bar.subIndex);
         const maxValue = drawTool === 'velocity' ? 127 : 100;
         const barH = (Math.min(value, maxValue) / maxValue) * STRIP_BAR_MAX_H;
         ctx.globalAlpha = 0.6;
@@ -1313,15 +1407,18 @@
       const target = stripBarAt(x, y);
       if (!target) return;
       const { ring, dataIndex, subIndex, frac } = target;
-      if (drawTool === 'velocity') {
-        if (!ring.velocities[dataIndex]) ring.velocities[dataIndex] = [DEFAULT_VELOCITY];
-        while (ring.velocities[dataIndex].length <= subIndex) ring.velocities[dataIndex].push(DEFAULT_VELOCITY);
-        ring.velocities[dataIndex][subIndex] = Math.max(1, Math.min(127, Math.round(frac * 127)));
-      } else {
-        if (!ring.gates[dataIndex]) ring.gates[dataIndex] = [100];
-        while (ring.gates[dataIndex].length <= subIndex) ring.gates[dataIndex].push(100);
-        ring.gates[dataIndex][subIndex] = Math.max(1, Math.min(100, Math.round(frac * 100)));
-      }
+      const key = drawTool === 'velocity' ? 'velocities' : 'gates';
+      const source = ring.linkSourceId !== null ? rings.find(r => r.id === ring.linkSourceId) : null;
+      const useSource = source && source.id !== ring.id && ring[linkFlagKey(key)];
+      const targetRing = useSource ? source : ring;
+      const tCell = useSource ? dataIndex % targetRing.numCells : dataIndex;
+      const tSubCount = targetRing.subdivisions[tCell] || 1;
+      const tSub = useSource ? subIndex % tSubCount : subIndex;
+      const fallback = key === 'velocities' ? DEFAULT_VELOCITY : 100;
+      if (!targetRing[key][tCell]) targetRing[key][tCell] = [fallback];
+      while (targetRing[key][tCell].length <= tSub) targetRing[key][tCell].push(fallback);
+      const maxValue = key === 'velocities' ? 127 : 100;
+      targetRing[key][tCell][tSub] = Math.max(1, Math.min(maxValue, Math.round(frac * maxValue)));
       updatePanels();
       draw();
     }
