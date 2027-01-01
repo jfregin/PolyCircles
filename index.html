@@ -261,7 +261,7 @@
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
     In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate;
     click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
-    the arrow in the bottom divider drags to resize the strip and hides/shows it.
+    drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
     ring, following its playhead; the strip shows the linked ring's pattern as "Target ← Source".
@@ -303,6 +303,7 @@
     const MIN_STRIP_TOP = 250;
     const MAX_STRIP_TOP = 450;
     const STRIP_ARROW_GAP = 24;
+    const STRIP_DIVIDER_HIT = 8;
     const DEFAULT_NOTE = 'C4';
     const DEFAULT_VELOCITY = 100;
 
@@ -322,7 +323,6 @@
     let stripVisible = true;
     let stripTop = STRIP_TOP;
     let stripDrag = null;
-    let stripArrowDragged = false;
     let paintState = null;
     let suppressClick = false;
 
@@ -1550,14 +1550,49 @@
       const rect = canvas.getBoundingClientRect();
       suppressClick = false;
       const y = e.clientY - rect.top;
+      if (e.button === 0 && Math.abs(y - stripLineY()) <= STRIP_DIVIDER_HIT) {
+        suppressClick = true;
+        paintState = null;
+        stripDrag = {
+          pointerId: e.pointerId,
+          startY: e.clientY,
+          startTop: stripVisible ? stripTop : STRIP_BAR_BOTTOM,
+          wasVisible: stripVisible,
+          moved: false
+        };
+        canvas.setPointerCapture(e.pointerId);
+        canvas.style.touchAction = 'none';
+        e.preventDefault();
+        return;
+      }
+      canvas.style.cursor = 'pointer';
       paintState = { startX: e.clientX - rect.left, startY: y, painting: false, inStrip: stripVisible && y >= stripTop };
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (!paintState || !paintState.inStrip) return;
       const rect = canvas.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
+      if (stripDrag && e.pointerId === stripDrag.pointerId) {
+        const delta = e.clientY - stripDrag.startY;
+        if (Math.abs(delta) < 3) return;
+        stripDrag.moved = true;
+        if (!stripDrag.wasVisible) {
+          stripVisible = true;
+          updateDrawToolButton();
+        }
+        stripTop = clampStripTop(stripDrag.startTop + delta * (canvas.height / rect.height));
+        canvas.style.cursor = 'ns-resize';
+        updateStripVisibility();
+        draw();
+        return;
+      }
+      if (stripDrag) return;
+      if (!paintState) {
+        canvas.style.cursor = Math.abs(y - stripLineY()) <= STRIP_DIVIDER_HIT ? 'ns-resize' : 'pointer';
+        return;
+      }
+      if (!paintState.inStrip) return;
       if (!paintState.painting) {
         if (Math.hypot(x - paintState.startX, y - paintState.startY) < 4) return;
         paintState.painting = true;
@@ -1565,7 +1600,22 @@
       paintAtStrip(x, y);
     });
 
-    window.addEventListener('pointerup', () => {
+    canvas.addEventListener('pointerleave', () => {
+      if (!stripDrag) canvas.style.cursor = 'pointer';
+    });
+
+    const endCanvasPointer = (e) => {
+      if (stripDrag && e.pointerId === stripDrag.pointerId) {
+        const moved = stripDrag.moved;
+        if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+        canvas.style.touchAction = 'auto';
+        stripDrag = null;
+        if (moved) {
+          suppressClick = true;
+          saveState();
+        }
+        return;
+      }
       if (!paintState) return;
       const wasPainting = paintState.painting;
       paintState = null;
@@ -1573,7 +1623,9 @@
         suppressClick = true;
         saveState();
       }
-    });
+    };
+    window.addEventListener('pointerup', endCanvasPointer);
+    window.addEventListener('pointercancel', endCanvasPointer);
 
     canvas.onclick = (e) => {
       if (suppressClick) {
@@ -1667,10 +1719,10 @@
       const arrow = document.getElementById('strip-arrow');
       const toolButton = document.getElementById('draw-tool');
       arrow.textContent = stripVisible ? '▼' : '▲';
-      arrow.title = stripVisible ? 'Drag to resize; click to hide bars' : 'Click to show bars';
+      arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
       arrow.style.top = `${20 + stripLineY()}px`;
-      arrow.style.cursor = stripVisible ? 'ns-resize' : 'pointer';
-      arrow.style.touchAction = stripVisible ? 'none' : 'auto';
+      arrow.style.cursor = 'pointer';
+      arrow.style.touchAction = 'auto';
       toolButton.style.display = stripVisible ? '' : 'none';
     }
     function setDrawTool(tool, forceShow = false) {
@@ -1699,39 +1751,7 @@
       draw();
       saveState();
     };
-    const stripArrow = document.getElementById('strip-arrow');
-    stripArrow.addEventListener('pointerdown', (e) => {
-      stripArrowDragged = false;
-      if (!stripVisible || e.button !== 0) return;
-      stripDrag = { pointerId: e.pointerId, startY: e.clientY, startTop: stripTop };
-      stripArrow.setPointerCapture(e.pointerId);
-    });
-    stripArrow.addEventListener('pointermove', (e) => {
-      if (!stripDrag || e.pointerId !== stripDrag.pointerId) return;
-      const delta = e.clientY - stripDrag.startY;
-      if (Math.abs(delta) < 3) return;
-      stripArrowDragged = true;
-      const rect = canvas.getBoundingClientRect();
-      stripTop = clampStripTop(stripDrag.startTop + delta * (canvas.height / rect.height));
-      updateStripVisibility();
-      draw();
-    });
-    const endStripDrag = (e) => {
-      if (!stripDrag || e.pointerId !== stripDrag.pointerId) return;
-      if (stripArrowDragged) saveState();
-      if (stripArrow.hasPointerCapture(e.pointerId)) stripArrow.releasePointerCapture(e.pointerId);
-      stripDrag = null;
-    };
-    stripArrow.addEventListener('pointerup', endStripDrag);
-    stripArrow.addEventListener('pointercancel', endStripDrag);
-    stripArrow.addEventListener('click', (e) => {
-      if (stripArrowDragged) {
-        stripArrowDragged = false;
-        e.preventDefault();
-        return;
-      }
-      toggleStrip();
-    });
+    document.getElementById('strip-arrow').onclick = toggleStrip;
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
       updateViewToggle();
