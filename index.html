@@ -54,7 +54,14 @@
     .view-toggle:hover { background: #3a4a6a; }
     .view-toggle svg { display: block; }
     .draw-tool { top: auto; bottom: 28px; }
-    .strip-arrow { top: auto; bottom: 28px; right: 105px; left: auto; padding: 4px 8px; }
+    .strip-arrow {
+      top: 424px;
+      right: auto;
+      bottom: auto;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      padding: 4px 8px;
+    }
     #ring-title { cursor: text; }
     .side-panel {
       width: 200px;
@@ -247,7 +254,7 @@
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
     In the bottom strip, drag vertically on the active ring's bars to draw velocity or gate;
     click a bar to select that subcell. V = velocity bars, G = gate bars (same key again hides);
-    the arrow at the bottom right also hides/shows the strip.
+    the arrow in the bottom divider also hides/shows the strip.
     Click the ring title to rename a ring; names also appear as row labels.
     Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
     ring, following its playhead; the strip shows the linked ring's pattern as "Target ← Source".
@@ -286,6 +293,7 @@
     const STRIP_W = 330;
     const STRIP_BAR_BOTTOM = 490;
     const STRIP_BAR_MAX_H = 60;
+    const STRIP_ARROW_GAP = 24;
     const DEFAULT_NOTE = 'C4';
     const DEFAULT_VELOCITY = 100;
 
@@ -451,7 +459,7 @@
         for (const ring of rings) {
           ringStates.set(ring.id, {
             schedCell: 0, schedSubcell: 0, nextNoteTime: 0,
-            dispCell: -1, dispSubcell: 0, dispTriggered: false
+            dispCell: -1, dispSubcell: 0, dispTriggered: false, lastEvent: null
           });
         }
         return true;
@@ -537,7 +545,7 @@
       rings.push(ring);
       ringStates.set(ring.id, {
         schedCell: 0, schedSubcell: 0, nextNoteTime: 0,
-        dispCell: -1, dispSubcell: 0, dispTriggered: false
+        dispCell: -1, dispSubcell: 0, dispTriggered: false, lastEvent: null
       });
       if (isPlaying && audioContext) {
         // Start fresh instead of catching up from time 0 (which would fire a burst)
@@ -955,11 +963,18 @@
       return { dataIndex, subIndex: sub };
     }
 
-    function effectiveRingParam(ring, key, dataIndex, subIndex) {
+    function sourcePlayheadAt(source, positions, atTime) {
+      const pos = positions.get(source.id);
+      if (pos && (atTime === undefined || pos.time === undefined || pos.time <= atTime + 0.000001)) return pos;
+      const dataIndex = ((source.rotation % source.numCells) + source.numCells) % source.numCells;
+      return { dataIndex, subIndex: 0 };
+    }
+
+    function effectiveRingParam(ring, key, dataIndex, subIndex, positions, atTime) {
       const sourceId = paramSourceId(ring, key);
       const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
       if (source && source.id !== ring.id) {
-        const pos = sourcePlayhead(source);
+        const pos = positions ? sourcePlayheadAt(source, positions, atTime) : sourcePlayhead(source);
         const arr = source[key] && source[key][pos.dataIndex];
         if (arr && arr[pos.subIndex] !== undefined) return arr[pos.subIndex];
         if (arr && arr[0] !== undefined) return arr[0];
@@ -986,6 +1001,7 @@
 
     function scheduler() {
       const now = audioContext.currentTime;
+      const events = [];
 
       for (const ring of rings) {
         const state = ringStates.get(ring.id);
@@ -998,31 +1014,21 @@
           const cellProbs = ring.probabilities[dataIndex];
           const prob = (cellProbs && cellProbs[state.schedSubcell] !== undefined) ? cellProbs[state.schedSubcell] : 100;
           const subDur = getCellDuration(ring) / subCount;
+          const event = {
+            ring, state, time: state.nextNoteTime, cell: state.schedCell,
+            subcell: state.schedSubcell, dataIndex, subDur,
+            triggered: Math.random() * 100 < (ringProb * prob / 100)
+          };
+          events.push(event);
 
-          const triggered = Math.random() * 100 < (ringProb * prob / 100);
-
-          if (triggered && isRingAudible(ring)) {
-            const note = effectiveRingParam(ring, 'notes', dataIndex, state.schedSubcell);
-            const velocity = effectiveRingParam(ring, 'velocities', dataIndex, state.schedSubcell);
-            const gatePct = effectiveRingParam(ring, 'gates', dataIndex, state.schedSubcell);
-            if (midiOutput) {
-              sendMidiNote(ring.midiChannel, note, state.nextNoteTime, velocity, gatePct, subDur);
-            } else {
-              playClick(state.nextNoteTime, noteToFreq(note), velocity);
-            }
-          }
-
-          const fireTime = state.nextNoteTime;
-          const fireCell = state.schedCell;
-          const fireSub = state.schedSubcell;
           const timeoutId = setTimeout(() => {
             displayTimeouts.delete(timeoutId);
             if (!isPlaying) return;
-            state.dispCell = fireCell;
-            state.dispSubcell = fireSub;
-            state.dispTriggered = triggered;
+            state.dispCell = event.cell;
+            state.dispSubcell = event.subcell;
+            state.dispTriggered = event.triggered;
             draw();
-          }, (fireTime - now) * 1000);
+          }, (event.time - now) * 1000);
           displayTimeouts.add(timeoutId);
 
           state.nextNoteTime += subDur;
@@ -1033,6 +1039,44 @@
             state.schedCell = (state.schedCell + 1) % n;
           }
         }
+      }
+
+      events.sort((a, b) => a.time - b.time || a.ring.id - b.ring.id);
+      const positions = new Map();
+      for (const ring of rings) {
+        const state = ringStates.get(ring.id);
+        if (state.lastEvent) positions.set(ring.id, state.lastEvent);
+      }
+
+      let index = 0;
+      while (index < events.length) {
+        let end = index + 1;
+        while (end < events.length && Math.abs(events[end].time - events[index].time) <= 0.000001) end++;
+        const group = events.slice(index, end);
+
+        for (const event of group) {
+          const previous = positions.get(event.ring.id);
+          const pos = { dataIndex: event.dataIndex, subIndex: event.subcell, time: event.time };
+          if (!previous || event.time >= previous.time - 0.000001) positions.set(event.ring.id, pos);
+        }
+
+        for (const event of group) {
+          if (event.triggered && isRingAudible(event.ring)) {
+            const note = effectiveRingParam(event.ring, 'notes', event.dataIndex, event.subcell, positions, event.time);
+            const velocity = effectiveRingParam(event.ring, 'velocities', event.dataIndex, event.subcell, positions, event.time);
+            const gatePct = effectiveRingParam(event.ring, 'gates', event.dataIndex, event.subcell, positions, event.time);
+            if (midiOutput) {
+              sendMidiNote(event.ring.midiChannel, note, event.time, velocity, gatePct, event.subDur);
+            } else {
+              playClick(event.time, noteToFreq(note), velocity);
+            }
+          }
+        }
+
+        for (const event of group) {
+          event.state.lastEvent = { dataIndex: event.dataIndex, subIndex: event.subcell, time: event.time };
+        }
+        index = end;
       }
     }
 
@@ -1048,6 +1092,7 @@
         state.dispCell = -1;
         state.dispSubcell = 0;
         state.dispTriggered = false;
+        state.lastEvent = null;
         state.nextNoteTime = now + 0.1;
       }
 
@@ -1068,6 +1113,7 @@
         state.dispCell = -1;
         state.dispSubcell = 0;
         state.dispTriggered = false;
+        state.lastEvent = null;
       }
       draw();
       document.getElementById('toggle').textContent = '▶ Start';
@@ -1370,15 +1416,19 @@
     }
 
     function drawStrip() {
-      if (!stripVisible) return;
-      ctx.fillStyle = '#16213e';
-      ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
+      if (stripVisible) {
+        ctx.fillStyle = '#16213e';
+        ctx.fillRect(0, STRIP_TOP, canvas.width, canvas.height - STRIP_TOP);
+      }
       ctx.strokeStyle = '#0f3460';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, STRIP_TOP);
+      ctx.lineTo(centerX - STRIP_ARROW_GAP, STRIP_TOP);
+      ctx.moveTo(centerX + STRIP_ARROW_GAP, STRIP_TOP);
       ctx.lineTo(canvas.width, STRIP_TOP);
       ctx.stroke();
+      if (!stripVisible) return;
       ctx.font = '9px sans-serif';
       ctx.textAlign = 'left';
       const layout = stripLayout();
