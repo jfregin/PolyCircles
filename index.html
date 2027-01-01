@@ -250,7 +250,7 @@
     the arrow at the bottom right also hides/shows the strip.
     Click the ring title to rename a ring; names also appear as row labels.
     Each ring panel dropdown (Notes/Velocity/Gate from) live-links that parameter to another
-    ring with modulo wrapping; the strip shows the link as "Target ← Source".
+    ring, following its playhead; the strip shows the linked ring's pattern as "Target ← Source".
     Hotkeys: A = add ring (or click the ⊕ in the top-left corner),
     M = mute, S = solo, R = remove ring, 1–9 = set cell count, +/- = subcells of selected cell,
     ←/→ = traverse subcells/cells, ↑/↓ = prev/next ring (by radius).
@@ -943,15 +943,25 @@
       return key === 'notes' ? DEFAULT_NOTE : key === 'velocities' ? DEFAULT_VELOCITY : 100;
     }
 
+    function sourcePlayhead(source) {
+      const state = ringStates.get(source.id);
+      const n = source.numCells;
+      const playing = state && state.dispCell >= 0;
+      const visualCell = state ? (playing ? state.dispCell : state.schedCell) : 0;
+      const dataIndex = (((visualCell + source.rotation) % n) + n) % n;
+      const subCount = source.subdivisions[dataIndex] || 1;
+      let sub = state ? (playing ? state.dispSubcell : state.schedSubcell) : 0;
+      sub = Math.max(0, Math.min(subCount - 1, sub));
+      return { dataIndex, subIndex: sub };
+    }
+
     function effectiveRingParam(ring, key, dataIndex, subIndex) {
       const sourceId = paramSourceId(ring, key);
       const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
       if (source && source.id !== ring.id) {
-        const srcCell = dataIndex % source.numCells;
-        const srcSubCount = source.subdivisions[srcCell] || 1;
-        const srcSub = subIndex % srcSubCount;
-        const arr = source[key] && source[key][srcCell];
-        if (arr && arr[srcSub] !== undefined) return arr[srcSub];
+        const pos = sourcePlayhead(source);
+        const arr = source[key] && source[key][pos.dataIndex];
+        if (arr && arr[pos.subIndex] !== undefined) return arr[pos.subIndex];
         if (arr && arr[0] !== undefined) return arr[0];
       }
       const own = ring[key] && ring[key][dataIndex];
@@ -959,18 +969,15 @@
       return value !== undefined ? value : paramDefault(key);
     }
 
-    function writeRingParam(ring, key, dataIndex, subIndex, value) {
+    function writeEffectiveRingParam(ring, key, dataIndex, subIndex, value) {
       const sourceId = paramSourceId(ring, key);
       const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
-      const useSource = source && source.id !== ring.id;
-      const targetRing = useSource ? source : ring;
-      const tCell = useSource ? dataIndex % targetRing.numCells : dataIndex;
-      const tSubCount = targetRing.subdivisions[tCell] || 1;
-      const tSub = useSource ? subIndex % tSubCount : subIndex;
-      if (!targetRing[key][tCell]) targetRing[key][tCell] = [paramDefault(key)];
-      const arr = targetRing[key][tCell];
-      while (arr.length <= tSub) arr.push(arr[0] !== undefined ? arr[0] : paramDefault(key));
-      arr[tSub] = value;
+      const targetRing = source && source.id !== ring.id ? source : ring;
+      const pos = targetRing === source ? sourcePlayhead(source) : { dataIndex, subIndex };
+      if (!targetRing[key][pos.dataIndex]) targetRing[key][pos.dataIndex] = [paramDefault(key)];
+      const arr = targetRing[key][pos.dataIndex];
+      while (arr.length <= pos.subIndex) arr.push(arr[0] !== undefined ? arr[0] : paramDefault(key));
+      arr[pos.subIndex] = value;
     }
 
     function isRingAudible(ring) {
@@ -1234,7 +1241,7 @@
         const note = e.target.value.trim().toUpperCase();
         const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
         if (noteToMidi(note) !== null) {
-          writeRingParam(ring, 'notes', selectedCellIndex, subIdx, note);
+          writeEffectiveRingParam(ring, 'notes', selectedCellIndex, subIdx, note);
           draw();
           saveState();
           updatePanels();
@@ -1278,7 +1285,7 @@
         const val = Math.max(1, Math.min(127, parseInt(e.target.value) || DEFAULT_VELOCITY));
         e.target.value = val;
         const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        writeRingParam(ring, 'velocities', selectedCellIndex, subIdx, val);
+        writeEffectiveRingParam(ring, 'velocities', selectedCellIndex, subIdx, val);
         draw();
         saveState();
         updatePanels();
@@ -1290,7 +1297,7 @@
         const val = Math.max(1, Math.min(200, parseInt(e.target.value) || 100));
         e.target.value = val;
         const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        writeRingParam(ring, 'gates', selectedCellIndex, subIdx, val);
+        writeEffectiveRingParam(ring, 'gates', selectedCellIndex, subIdx, val);
         draw();
         saveState();
         updatePanels();
@@ -1336,8 +1343,13 @@
     }
 
     function stripLayout() {
-      const ring = rings.find(r => r.id === selectedRingId);
-      if (!ring) return null;
+      const active = rings.find(r => r.id === selectedRingId);
+      if (!active) return null;
+      const toolKey = drawTool === 'velocity' ? 'velocities' : 'gates';
+      const sourceId = paramSourceId(active, toolKey);
+      const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
+      const linked = source && source.id !== active.id ? source : null;
+      const ring = linked || active;
       const n = ring.numCells;
       const total = ring.subdivisions.reduce((a, b) => a + b, 0);
       const totalGap = (total - n) + (n - 1) * 4;
@@ -1354,7 +1366,7 @@
         }
         x += 3;
       }
-      return { ring, bars };
+      return { ring, bars, linkedFrom: linked ? active : null };
     }
 
     function drawStrip() {
@@ -1375,15 +1387,14 @@
         ctx.fillText('Select a ring to draw velocity or gate', STRIP_X, STRIP_TOP + 16);
         return;
       }
-      const { ring, bars } = layout;
-      const toolKey = drawTool === 'velocity' ? 'velocities' : 'gates';
-      const sourceId = paramSourceId(ring, toolKey);
-      const source = sourceId !== null && sourceId !== undefined ? rings.find(r => r.id === sourceId) : null;
-      const linkLabel = source && source.id !== ring.id ? ` ← ${ringLabel(source)}` : '';
+      const { ring, bars, linkedFrom } = layout;
+      const linkLabel = linkedFrom ? ` ← ${ringLabel(ring)}` : '';
       ctx.fillStyle = '#8a94a6';
-      ctx.fillText(`${ringLabel(ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
+      ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${drawTool === 'velocity' ? 'Velocity' : 'Gate'}`, STRIP_X, STRIP_TOP + 16);
       for (const bar of bars) {
-        const value = effectiveRingParam(ring, toolKey, bar.dataIndex, bar.subIndex);
+        const arr = drawTool === 'velocity' ? ring.velocities[bar.dataIndex] : ring.gates[bar.dataIndex];
+        const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
+        const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
         const maxValue = drawTool === 'velocity' ? 127 : 100;
         const barH = (Math.min(value, maxValue) / maxValue) * STRIP_BAR_MAX_H;
         ctx.globalAlpha = 0.6;
@@ -1409,7 +1420,10 @@
       const key = drawTool === 'velocity' ? 'velocities' : 'gates';
       const maxValue = key === 'velocities' ? 127 : 100;
       const value = Math.max(1, Math.min(maxValue, Math.round(frac * maxValue)));
-      writeRingParam(ring, key, dataIndex, subIndex, value);
+      if (!ring[key][dataIndex]) ring[key][dataIndex] = [paramDefault(key)];
+      const arr = ring[key][dataIndex];
+      while (arr.length <= subIndex) arr.push(arr[0] !== undefined ? arr[0] : paramDefault(key));
+      arr[subIndex] = value;
       updatePanels();
       draw();
     }
