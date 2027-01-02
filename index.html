@@ -94,6 +94,38 @@
     .bar-value-input::-webkit-outer-spin-button,
     .bar-value-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .bar-value-input:focus { outline: none; border-color: #e94560; }
+    .note-editor {
+      position: absolute;
+      left: 20px;
+      width: 500px;
+      z-index: 4;
+      display: none;
+      flex-direction: column;
+      gap: 3px;
+      padding: 4px;
+      overflow-y: auto;
+      color: #eee;
+      background: #16213e;
+      border: 1px solid #0f3460;
+      border-radius: 4px;
+    }
+    .note-editor-header { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 10px; }
+    .note-editor-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .note-editor-deviation { white-space: nowrap; color: #8a94a6; }
+    .note-editor-octave { min-width: 24px; text-align: center; }
+    .note-editor button { padding: 2px 4px; font-size: 9px; }
+    .note-editor-header button { background: #2a3a5a; }
+    .note-keyboard { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1px; flex: none; }
+    .note-key { min-width: 0; height: 22px; padding: 0; border: 1px solid #0f3460; border-radius: 2px; }
+    .note-key.white { color: #1a1a2e; background: #d8d8d8; }
+    .note-key.black { color: #eee; background: #1a1a2e; }
+    .note-key.active { color: #fff; border-color: #fff; }
+    .note-key:disabled { opacity: 0.35; cursor: default; }
+    .note-cells, .note-subcells { display: flex; flex-wrap: wrap; gap: 2px; flex: none; }
+    .note-cell, .note-subcell { min-width: 24px; min-height: 18px; color: #eee; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 2px; white-space: nowrap; }
+    .note-cell.selected, .note-subcell.selected { color: #fff; }
+    .note-editor-input-row { display: flex; align-items: center; gap: 4px; flex: none; font-size: 10px; }
+    .note-editor-input { position: static; width: 120px; height: 20px; font-size: 10px; text-align: left; }
     .mod-matrix-toggle { top: 28px; right: 74px; padding: 6px; }
     .mod-matrix {
       position: absolute;
@@ -218,6 +250,22 @@
       <canvas id="rings" width="500" height="500"></canvas>
       <div id="add-button-tooltip" class="add-button-tooltip" role="tooltip" aria-hidden="true">Add ring (A)</div>
       <div id="bar-inputs" class="bar-inputs" style="display: none"></div>
+      <div id="note-editor" class="note-editor" style="display: none">
+        <div class="note-editor-header">
+          <span id="note-editor-title" class="note-editor-title"></span>
+          <span id="note-editor-deviation" class="note-editor-deviation"></span>
+          <button id="note-octave-down" type="button" title="Previous octave" aria-label="Previous octave">−</button>
+          <span id="note-editor-octave" class="note-editor-octave"></span>
+          <button id="note-octave-up" type="button" title="Next octave" aria-label="Next octave">+</button>
+        </div>
+        <div id="note-keyboard" class="note-keyboard"></div>
+        <div id="note-subcells" class="note-subcells"></div>
+        <div id="note-cells" class="note-cells"></div>
+        <div class="note-editor-input-row">
+          <label for="note-editor-input">Note</label>
+          <input id="note-editor-input" class="bar-value-input note-editor-input" type="text" value="C4">
+        </div>
+      </div>
       <div id="mod-matrix" class="mod-matrix" style="display: none">
         <div class="mod-matrix-title">Modulation matrix</div>
         <div id="mod-matrix-rows"></div>
@@ -252,6 +300,10 @@
           <circle cx="5" cy="4" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
           <circle cx="13" cy="12" r="1.5" fill="none" stroke="currentColor" stroke-width="1.2"/>
           <path d="M4 14L14 2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        </svg>
+        <svg id="icon-notes" width="18" height="16" viewBox="0 0 18 16" style="display: none" aria-hidden="true">
+          <path d="M8 12V3l6 2v3" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <ellipse cx="5" cy="12.5" rx="3" ry="2" fill="currentColor"/>
         </svg>
       </button>
     </div>
@@ -329,10 +381,6 @@
         <h3 id="cell-title">Cell</h3>
         <div class="form-grid">
           <div class="field">
-            <label>Note</label>
-            <input type="text" id="cell-note" value="C4">
-          </div>
-          <div class="field">
             <label>Subcells</label>
             <input type="number" id="cell-subdiv" value="1" min="1" max="16">
           </div>
@@ -350,7 +398,9 @@
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
     In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
-    V = velocity bars, G = gate bars, C = chance bars (same key again hides);
+    Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a keyboard key
+    or type scientific notation or a positive ratio. V = velocity bars, G = gate bars, C = chance bars,
+    N = notes (the same key again hides the panel);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     The top modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
@@ -411,11 +461,13 @@
     const CANVAS_LABEL_FONT = '12px sans-serif';
 
     const COLORS = ['#e94560', '#0f9960', '#f5a623', '#7b68ee', '#ff6b8a', '#4ecdc4', '#ff9f43', '#54a0ff'];
-    const DRAW_TOOLS = ['velocity', 'gate', 'probability'];
-    const DRAW_TOOL_KEYS = { velocity: 'velocities', gate: 'gates', probability: 'probabilities' };
-    const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Chance' };
+    const DRAW_TOOLS = ['velocity', 'gate', 'probability', 'notes'];
+    const DRAW_TOOL_KEYS = { velocity: 'velocities', gate: 'gates', probability: 'probabilities', notes: 'notes' };
+    const DRAW_TOOL_LABELS = { velocity: 'Velocity', gate: 'Gate', probability: 'Chance', notes: 'Notes' };
 
     const NOTE_OFFSETS = { C: 0, 'C#': 1, DB: 1, D: 2, 'D#': 3, EB: 3, E: 4, F: 5, 'F#': 6, GB: 6, G: 7, 'G#': 8, AB: 8, A: 9, 'A#': 10, BB: 10, B: 11 };
+    const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const NOTE_BLACK_PITCH_CLASSES = new Set([1, 3, 6, 8, 10]);
     const REFERENCE_MIDI_NOTE = 45;
     const STANDARD_A2_FREQUENCY = 110;
     const MIDI_PITCH_BEND_RANGE_CENTS = 200;
@@ -432,6 +484,11 @@
     let drawTool = 'velocity';
     let stripVisible = true;
     let stripTop = STRIP_TOP;
+    let noteEditorRingId = null;
+    let noteEditorCellIndex = 0;
+    let noteEditorSubcellIndex = 0;
+    let noteEditorOctave = 4;
+    let noteEditorSignature = '';
     let stripDrag = null;
     let rotationDrag = null;
     let paintState = null;
@@ -1175,6 +1232,7 @@
       }
       drawRotationHandle();
       drawStrip();
+      updateNoteEditor();
       drawAddButton();
       updateBarInputs();
     }
@@ -1737,8 +1795,6 @@
           : '';
         document.getElementById('cell-title').textContent = `Cell ${selectedCellIndex + 1}${subLabel}`;
         document.getElementById('cell-title').style.color = ring.color;
-        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        document.getElementById('cell-note').value = effectiveRingParam(ring, 'notes', selectedCellIndex, subIdx);
         document.getElementById('cell-subdiv').value = ring.subdivisions[selectedCellIndex];
       } else {
         cellPanel.classList.remove('visible');
@@ -1867,21 +1923,6 @@
       draw();
       saveState();
     });
-    document.getElementById('cell-note').onchange = (e) => {
-      const ring = rings.find(r => r.id === selectedRingId);
-      if (ring && selectedCellIndex !== null) {
-        const note = normalizeDecimalSeparator(e.target.value.trim().toUpperCase());
-        const subIdx = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        if (parseNote(note) !== null) {
-          writeEffectiveRingParam(ring, 'notes', selectedCellIndex, subIdx, note);
-          draw();
-          saveState();
-          updatePanels();
-        } else {
-          e.target.value = effectiveRingParam(ring, 'notes', selectedCellIndex, subIdx);
-        }
-      }
-    };
     document.getElementById('cell-subdiv').onchange = (e) => {
       const ring = rings.find(r => r.id === selectedRingId);
       if (ring && selectedCellIndex !== null) {
@@ -1895,6 +1936,24 @@
         draw();
         saveState();
       }
+    };
+
+    document.getElementById('note-octave-down').onclick = () => {
+      noteEditorOctave = Math.max(-1, noteEditorOctave - 1);
+      noteEditorSignature = '';
+      draw();
+    };
+    document.getElementById('note-octave-up').onclick = () => {
+      noteEditorOctave = Math.min(9, noteEditorOctave + 1);
+      noteEditorSignature = '';
+      draw();
+    };
+    document.getElementById('note-editor-input').onchange = (e) => {
+      const ring = rings.find(r => r.id === noteEditorRingId);
+      const current = ring ? getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex) : DEFAULT_NOTE;
+      const committed = commitNoteEditorNote(e.target.value);
+      if (!committed && ring) e.target.value = current;
+      else if (committed) e.target.value = committed;
     };
 
     function getRowRingAt(y) {
@@ -1977,24 +2036,28 @@
       const availableWidth = Math.max(1, STRIP_W - desiredGapTotal * gapScale);
       const cellWidth = availableWidth / n;
       const bars = [];
+      const cells = [];
       let x = STRIP_X;
       for (let v = 0; v < n; v++) {
         const dataIndex = rotationDataIndex(ring, v);
         const subCount = ring.subdivisions[dataIndex] || 1;
         const barW = cellWidth / subCount;
+        const cellX = x;
         if (barW <= 0) return null;
         for (let j = 0; j < subCount; j++) {
-          bars.push({ dataIndex, subIndex: j, x, w: barW });
+          bars.push({ dataIndex, subIndex: j, x, w: barW, visualCell: v });
           x += barW;
           if (j < subCount - 1) x += subGap;
         }
+        cells.push({ dataIndex, visualCell: v, x: cellX, w: cellWidth, subCount });
         if (v < n - 1) x += cellGap;
       }
-      return { ring, bars, linkedFrom: linked ? active : null };
+      return { ring, bars, cells, linkedFrom: linked ? active : null };
     }
 
     function clampStripTop(value) {
-      return Math.max(MIN_STRIP_TOP, Math.min(MAX_STRIP_TOP, value));
+      const maxTop = drawTool === 'notes' ? STRIP_BAR_BOTTOM - 100 : MAX_STRIP_TOP;
+      return Math.max(MIN_STRIP_TOP, Math.min(maxTop, value));
     }
 
     function stripBarMaxHeight() {
@@ -2003,6 +2066,215 @@
 
     function stripLineY() {
       return stripVisible ? stripTop : STRIP_BAR_BOTTOM;
+    }
+
+    function getRingNote(ring, cellIndex, subIndex) {
+      const arr = ring.notes && ring.notes[cellIndex];
+      if (!arr) return DEFAULT_NOTE;
+      if (arr[subIndex] !== undefined) return arr[subIndex];
+      return arr[0] !== undefined ? arr[0] : DEFAULT_NOTE;
+    }
+
+    function midiToNote(midi) {
+      const value = Math.max(0, Math.min(127, Math.round(midi)));
+      return `${NOTE_NAMES[value % 12]}${Math.floor(value / 12) - 1}`;
+    }
+
+    function noteKeyboardInfo(noteStr) {
+      const parsed = parseNote(noteStr);
+      if (parsed && parsed.midi !== undefined) {
+        return { midi: Math.max(0, Math.min(127, parsed.midi)), cents: 0 };
+      }
+      const mapped = frequencyToMidi(noteToFreq(noteStr));
+      if (mapped) return { midi: mapped.noteNumber, cents: mapped.cents };
+      return { midi: parseNote(DEFAULT_NOTE).midi, cents: 0 };
+    }
+
+    function noteDeviationColor(cents) {
+      const value = Number.isFinite(cents) ? cents : 0;
+      const hue = 120 * (1 - Math.min(1, Math.abs(value) / 50));
+      return `hsl(${hue}, 70%, 45%)`;
+    }
+
+    function syncNoteEditorOctave(ring) {
+      const info = noteKeyboardInfo(getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex));
+      noteEditorOctave = Math.max(-1, Math.min(9, Math.floor(info.midi / 12) - 1));
+    }
+
+    function writeRingNote(ring, cellIndex, subIndex, note) {
+      if (!ring.notes[cellIndex]) ring.notes[cellIndex] = [DEFAULT_NOTE];
+      const arr = ring.notes[cellIndex];
+      while (arr.length <= subIndex) arr.push(arr[0] !== undefined ? arr[0] : DEFAULT_NOTE);
+      arr[subIndex] = note;
+    }
+
+    function commitNoteEditorNote(value) {
+      const ring = rings.find(r => r.id === noteEditorRingId);
+      if (!ring) return false;
+      const note = normalizeDecimalSeparator(String(value).trim().toUpperCase());
+      if (parseNote(note) === null) return false;
+      writeRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex, note);
+      syncNoteEditorOctave(ring);
+      updatePanels();
+      draw();
+      saveState();
+      return note;
+    }
+
+    function selectNoteCell(ring, dataIndex) {
+      const changed = noteEditorRingId !== ring.id || noteEditorCellIndex !== dataIndex;
+      noteEditorRingId = ring.id;
+      noteEditorCellIndex = dataIndex;
+      const subCount = ring.subdivisions[dataIndex] || 1;
+      noteEditorSubcellIndex = changed ? 0 : Math.max(0, Math.min(subCount - 1, noteEditorSubcellIndex));
+      selectedRingId = ring.id;
+      selectedCellIndex = dataIndex;
+      selectedSubcellIndex = noteEditorSubcellIndex;
+      syncNoteEditorOctave(ring);
+      noteEditorSignature = '';
+      updatePanels();
+      draw();
+    }
+
+    function selectNoteSubcell(ring, subIndex) {
+      noteEditorRingId = ring.id;
+      selectedRingId = ring.id;
+      selectedCellIndex = noteEditorCellIndex;
+      noteEditorSubcellIndex = subIndex;
+      selectedSubcellIndex = subIndex;
+      syncNoteEditorOctave(ring);
+      noteEditorSignature = '';
+      updatePanels();
+      draw();
+    }
+
+    function updateNoteEditor() {
+      const editor = document.getElementById('note-editor');
+      if (!stripVisible || drawTool !== 'notes') {
+        editor.style.display = 'none';
+        noteEditorSignature = '';
+        return;
+      }
+      const layout = stripLayout();
+      if (!layout) {
+        editor.style.display = 'none';
+        noteEditorSignature = '';
+        return;
+      }
+      const ring = layout.ring;
+      if (noteEditorRingId !== ring.id) {
+        noteEditorRingId = ring.id;
+        noteEditorCellIndex = selectedRingId === ring.id && selectedCellIndex !== null && selectedCellIndex >= 0 && selectedCellIndex < ring.numCells ? selectedCellIndex : 0;
+        noteEditorSubcellIndex = selectedRingId === ring.id && selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        syncNoteEditorOctave(ring);
+        noteEditorSignature = '';
+      }
+      if (selectedRingId === ring.id && selectedCellIndex !== null && selectedCellIndex >= 0 && selectedCellIndex < ring.numCells &&
+        (selectedCellIndex !== noteEditorCellIndex || (selectedSubcellIndex !== null && selectedSubcellIndex >= 0 &&
+          selectedSubcellIndex < (ring.subdivisions[selectedCellIndex] || 1) && selectedSubcellIndex !== noteEditorSubcellIndex))) {
+        noteEditorCellIndex = selectedCellIndex;
+        noteEditorSubcellIndex = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
+        syncNoteEditorOctave(ring);
+        noteEditorSignature = '';
+      }
+      if (noteEditorCellIndex < 0 || noteEditorCellIndex >= ring.numCells) {
+        noteEditorCellIndex = 0;
+        noteEditorSubcellIndex = 0;
+        syncNoteEditorOctave(ring);
+        noteEditorSignature = '';
+      }
+      const subCount = ring.subdivisions[noteEditorCellIndex] || 1;
+      noteEditorSubcellIndex = Math.max(0, Math.min(subCount - 1, noteEditorSubcellIndex));
+      const currentNote = getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex);
+      const info = noteKeyboardInfo(currentNote);
+      const signature = [
+        ring.id, noteEditorCellIndex, noteEditorSubcellIndex, noteEditorOctave,
+        ring.numCells, ring.rotation, ring.subdivisions.join(','), layout.linkedFrom ? layout.linkedFrom.id : ''
+      ].join('/');
+      editor.style.display = 'flex';
+      editor.style.top = `${20 + stripTop}px`;
+      editor.style.height = `${STRIP_BAR_BOTTOM + 28 - stripTop}px`;
+      if (noteEditorSignature !== signature) {
+        noteEditorSignature = signature;
+        const keyboard = document.getElementById('note-keyboard');
+        keyboard.innerHTML = '';
+        for (let pitch = 0; pitch < 12; pitch++) {
+          const midi = (noteEditorOctave + 1) * 12 + pitch;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = `note-key ${NOTE_BLACK_PITCH_CLASSES.has(pitch) ? 'black' : 'white'}`;
+          button.textContent = NOTE_NAMES[pitch];
+          button.disabled = midi < 0 || midi > 127;
+          button.onclick = () => commitNoteEditorNote(midiToNote(midi));
+          keyboard.appendChild(button);
+        }
+        const cells = document.getElementById('note-cells');
+        cells.innerHTML = '';
+        for (const cell of layout.cells) {
+          const dataIndex = cell.dataIndex;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'note-cell';
+          button.dataset.dataIndex = dataIndex;
+          button.onclick = () => {
+            const current = rings.find(r => r.id === ring.id);
+            if (current) selectNoteCell(current, dataIndex);
+          };
+          cells.appendChild(button);
+        }
+        const subcells = document.getElementById('note-subcells');
+        subcells.innerHTML = '';
+        for (let subIndex = 0; subIndex < subCount; subIndex++) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'note-subcell';
+          button.dataset.subIndex = subIndex;
+          button.onclick = () => {
+            const current = rings.find(r => r.id === ring.id);
+            if (current) selectNoteSubcell(current, subIndex);
+          };
+          subcells.appendChild(button);
+        }
+        subcells.style.display = subCount > 1 ? 'flex' : 'none';
+      }
+      const linkLabel = layout.linkedFrom ? ` ← ${ringLabel(ring)}` : '';
+      document.getElementById('note-editor-title').textContent = `${ringLabel(layout.linkedFrom || ring)}${linkLabel} — Notes`;
+      const cents = Number.isFinite(info.cents) ? info.cents : 0;
+      document.getElementById('note-editor-deviation').textContent = `${midiToNote(info.midi)} ${cents >= 0 ? '+' : ''}${cents.toFixed(1)}¢`;
+      document.getElementById('note-editor-octave').textContent = String(noteEditorOctave);
+      [...document.getElementById('note-keyboard').children].forEach((button, pitch) => {
+        const active = info.midi % 12 === pitch && Math.floor(info.midi / 12) - 1 === noteEditorOctave;
+        button.classList.toggle('active', active);
+        button.setAttribute('aria-pressed', String(active));
+        button.style.backgroundColor = active ? noteDeviationColor(cents) : '';
+        button.style.color = active ? '#fff' : '';
+      });
+      [...document.getElementById('note-cells').children].forEach(button => {
+        const dataIndex = Number(button.dataset.dataIndex);
+        const note = getRingNote(ring, dataIndex, dataIndex === noteEditorCellIndex ? noteEditorSubcellIndex : 0);
+        const selected = dataIndex === noteEditorCellIndex;
+        button.textContent = `${dataIndex + 1}: ${note}`;
+        button.classList.toggle('selected', selected);
+        button.style.borderColor = selected ? ring.color : '';
+        button.style.backgroundColor = selected ? dimColor(ring.color, 0.35) : '';
+        button.title = `Cell ${dataIndex + 1} · ${note}`;
+        button.setAttribute('aria-pressed', String(selected));
+      });
+      [...document.getElementById('note-subcells').children].forEach(button => {
+        const subIndex = Number(button.dataset.subIndex);
+        const note = getRingNote(ring, noteEditorCellIndex, subIndex);
+        const selected = subIndex === noteEditorSubcellIndex;
+        button.textContent = `${subIndex + 1}: ${note}`;
+        button.classList.toggle('selected', selected);
+        button.style.borderColor = selected ? ring.color : '';
+        button.style.backgroundColor = selected ? dimColor(ring.color, 0.35) : '';
+        button.title = `Subcell ${subIndex + 1} · ${note}`;
+        button.setAttribute('aria-pressed', String(selected));
+      });
+      const input = document.getElementById('note-editor-input');
+      if (document.activeElement !== input) input.value = currentNote;
+      input.setAttribute('aria-label', `${ringLabel(ring)} cell ${noteEditorCellIndex + 1} subcell ${noteEditorSubcellIndex + 1} note`);
+      input.title = 'Scientific notation or a positive ratio, such as C4, F#3, Bb5, or 11/10';
     }
 
     function drawStrip() {
@@ -2021,6 +2293,7 @@
       ctx.lineTo(lineEnd, lineY);
       ctx.stroke();
       if (!stripVisible) return;
+      if (drawTool === 'notes') return;
       ctx.font = CANVAS_LABEL_FONT;
       ctx.textAlign = 'left';
       const layout = stripLayout();
@@ -2062,6 +2335,7 @@
     }
 
     function paintAtStrip(x, y) {
+      if (drawTool === 'notes') return;
       const target = stripBarAt(x, y);
       if (!target) return;
       const { ring, dataIndex, subIndex, frac } = target;
@@ -2079,6 +2353,11 @@
 
     function updateBarInputs() {
       const container = document.getElementById('bar-inputs');
+      if (drawTool === 'notes') {
+        container.style.display = 'none';
+        container.dataset.signature = '';
+        return;
+      }
       const layout = stripVisible ? stripLayout() : null;
       if (!layout) {
         container.style.display = 'none';
@@ -2172,6 +2451,7 @@
         e.preventDefault();
         return;
       }
+      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
       const onAddButton = Math.hypot(x - ADD_BUTTON_X, y - ADD_BUTTON_Y) <= ADD_BUTTON_HIT_RADIUS;
       if (e.button === 0 && !onAddButton && !(stripVisible && y >= stripTop)) {
         const handle = rotationHandleAt(x, y);
@@ -2260,6 +2540,7 @@
         canvas.style.cursor = 'grabbing';
         return;
       }
+      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
       if (stripDrag || rotationDrag) return;
       if (!paintState) {
         const overHandle = rotationHandleAt(x, y);
@@ -2335,6 +2616,7 @@
         return;
       }
 
+      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
       if (stripVisible && y >= stripTop) {
         const target = stripBarAt(x, y);
         if (target) {
@@ -2416,19 +2698,21 @@
       for (const tool of DRAW_TOOLS) {
         document.getElementById(`icon-${tool}`).style.display = tool === other ? '' : 'none';
       }
-      const title = other === 'probability' ? 'Switch to chance' : `Switch to ${other} drawing`;
+      const title = other === 'probability' ? 'Switch to chance' : other === 'notes' ? 'Switch to note editor' : `Switch to ${other} drawing`;
       btn.title = title;
       btn.setAttribute('aria-label', title);
     }
     function updateStripVisibility() {
       const arrow = document.getElementById('strip-arrow');
       const toolButton = document.getElementById('draw-tool');
+      const panelName = drawTool === 'notes' ? 'notes' : 'bars';
       arrow.textContent = stripVisible ? '▼' : '▲';
-      arrow.title = stripVisible ? 'Hide bars' : 'Show bars';
+      arrow.title = stripVisible ? `Hide ${panelName}` : `Show ${panelName}`;
       arrow.style.top = `${20 + stripLineY()}px`;
       arrow.style.cursor = 'pointer';
       arrow.style.touchAction = 'auto';
       toolButton.style.display = stripVisible ? '' : 'none';
+      updateNoteEditor();
     }
     function setDrawTool(tool, forceShow = false) {
       const opening = forceShow || !stripVisible || drawTool !== tool;
@@ -2439,6 +2723,7 @@
         drawTool = tool;
         stripVisible = true;
       }
+      if (drawTool === 'notes') stripTop = clampStripTop(stripTop);
       updateDrawToolButton();
       updateStripVisibility();
       draw();
@@ -2509,10 +2794,10 @@
         return;
       }
 
-      if (lower === 'v' || lower === 'g' || lower === 'c') {
+      if (lower === 'v' || lower === 'g' || lower === 'c' || lower === 'n') {
         const hadRing = rings.some(r => r.id === selectedRingId);
         ensureRingSelection();
-        const tool = lower === 'v' ? 'velocity' : lower === 'g' ? 'gate' : 'probability';
+        const tool = lower === 'v' ? 'velocity' : lower === 'g' ? 'gate' : lower === 'c' ? 'probability' : 'notes';
         setDrawTool(tool, !hadRing);
         return;
       }
