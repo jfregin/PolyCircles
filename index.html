@@ -400,7 +400,7 @@
     In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
     Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a piano key
-    or type directly in the selected field using scientific notation or a positive ratio. The +/− buttons or keys shift the two-octave span while this menu is active.
+    or type directly in any cell or subcell field using scientific notation or a positive ratio. The +/− buttons or keys shift the two-octave span while this menu is active.
     V = velocity bars, G = gate bars, C = chance bars, N = notes (the same key again hides the panel);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
@@ -2109,12 +2109,12 @@
       arr[subIndex] = note;
     }
 
-    function commitNoteEditorNote(value) {
+    function commitNoteEditorNote(value, cellIndex = noteEditorCellIndex, subIndex = noteEditorSubcellIndex) {
       const ring = rings.find(r => r.id === noteEditorRingId);
       if (!ring) return false;
       const note = normalizeDecimalSeparator(String(value).trim().toUpperCase());
       if (parseNote(note) === null) return false;
-      writeRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex, note);
+      writeRingNote(ring, cellIndex, subIndex, note);
       updatePanels();
       draw();
       saveState();
@@ -2148,23 +2148,34 @@
 
     function handleNoteEditorInput(e) {
       const ring = rings.find(r => r.id === noteEditorRingId);
-      const current = ring ? getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex) : DEFAULT_NOTE;
-      const committed = commitNoteEditorNote(e.target.value);
+      const cellIndex = e.target.dataset.cellIndex !== undefined ? Number(e.target.dataset.cellIndex) : noteEditorCellIndex;
+      const subIndex = e.target.dataset.subIndex !== undefined ? Number(e.target.dataset.subIndex) : noteEditorSubcellIndex;
+      const current = ring ? getRingNote(ring, cellIndex, subIndex) : DEFAULT_NOTE;
+      const committed = commitNoteEditorNote(e.target.value, cellIndex, subIndex);
       if (!committed && ring) e.target.value = current;
       else if (committed) e.target.value = committed;
     }
 
-    function makeNoteEditorField(className, index, note, editable, onSelect) {
+    function focusNoteEditorField(className, index) {
+      const container = document.getElementById(className === 'note-cell' ? 'note-cells' : 'note-subcells');
+      if (!container) return;
+      const field = [...container.children].find(child => Number(child.dataset.fieldIndex) === index);
+      if (field && field.inlineInput) field.inlineInput.focus();
+    }
+
+    function makeNoteEditorField(className, index, note, editable, onSelect, options = {}) {
+      const selected = options.selected === true;
       if (!editable) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = className;
+        button.className = `${className}${selected ? ' selected' : ''}`;
         button.textContent = `${index + 1}: ${note}`;
         button.onclick = onSelect;
         return button;
       }
       const label = document.createElement('label');
-      label.className = `${className} selected note-inline-field`;
+      label.className = `${className}${selected ? ' selected' : ''} note-inline-field`;
+      label.dataset.fieldIndex = index;
       const indexLabel = document.createElement('span');
       indexLabel.className = 'note-field-index';
       indexLabel.textContent = `${index + 1}:`;
@@ -2173,8 +2184,15 @@
       input.className = 'note-inline-input';
       input.value = note;
       input.spellcheck = false;
+      input.dataset.cellIndex = options.cellIndex !== undefined ? options.cellIndex : noteEditorCellIndex;
+      input.dataset.subIndex = options.subIndex !== undefined ? options.subIndex : index;
       input.setAttribute('aria-label', `Note for field ${index + 1}`);
       input.onchange = handleNoteEditorInput;
+      input.onfocus = () => {
+        if (selected) return;
+        onSelect();
+        focusNoteEditorField(className, index);
+      };
       label.appendChild(indexLabel);
       label.appendChild(input);
       label.inlineInput = input;
@@ -2293,9 +2311,13 @@
         for (const cell of layout.cells) {
           const dataIndex = cell.dataIndex;
           const note = getRingNote(ring, dataIndex, dataIndex === noteEditorCellIndex ? noteEditorSubcellIndex : 0);
-          const button = makeNoteEditorField('note-cell', dataIndex, note, dataIndex === noteEditorCellIndex && cell.subCount === 1, () => {
+          const button = makeNoteEditorField('note-cell', dataIndex, note, cell.subCount === 1, () => {
             const current = rings.find(r => r.id === ring.id);
             if (current) selectNoteCell(current, dataIndex);
+          }, {
+            selected: dataIndex === noteEditorCellIndex,
+            cellIndex: dataIndex,
+            subIndex: 0
           });
           button.dataset.dataIndex = dataIndex;
           cells.appendChild(button);
@@ -2305,9 +2327,13 @@
         subcells.style.gridTemplateColumns = `repeat(${subCount}, minmax(0, 1fr))`;
         for (let subIndex = 0; subIndex < subCount; subIndex++) {
           const note = getRingNote(ring, noteEditorCellIndex, subIndex);
-          const button = makeNoteEditorField('note-subcell', subIndex, note, subCount > 1 && subIndex === noteEditorSubcellIndex, () => {
+          const button = makeNoteEditorField('note-subcell', subIndex, note, subCount > 1, () => {
             const current = rings.find(r => r.id === ring.id);
             if (current) selectNoteSubcell(current, subIndex);
+          }, {
+            selected: subIndex === noteEditorSubcellIndex,
+            cellIndex: noteEditorCellIndex,
+            subIndex
           });
           button.dataset.subIndex = subIndex;
           subcells.appendChild(button);
@@ -2334,7 +2360,7 @@
         const dataIndex = Number(button.dataset.dataIndex);
         const note = getRingNote(ring, dataIndex, dataIndex === noteEditorCellIndex ? noteEditorSubcellIndex : 0);
         const selected = dataIndex === noteEditorCellIndex;
-        if (selected && button.inlineInput) {
+        if (button.inlineInput) {
           if (document.activeElement !== button.inlineInput) button.inlineInput.value = note;
           button.inlineInput.setAttribute('aria-label', `Cell ${dataIndex + 1} note`);
           button.inlineInput.title = 'Scientific notation or a positive ratio';
@@ -2351,7 +2377,7 @@
         const subIndex = Number(button.dataset.subIndex);
         const note = getRingNote(ring, noteEditorCellIndex, subIndex);
         const selected = subIndex === noteEditorSubcellIndex;
-        if (selected && button.inlineInput) {
+        if (button.inlineInput) {
           if (document.activeElement !== button.inlineInput) button.inlineInput.value = note;
           button.inlineInput.setAttribute('aria-label', `Cell ${noteEditorCellIndex + 1} subcell ${subIndex + 1} note`);
           button.inlineInput.title = 'Scientific notation or a positive ratio';
