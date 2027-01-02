@@ -110,6 +110,7 @@
       border-radius: 0;
     }
     .note-editor-header { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 10px; }
+    .note-range-arrow { display: none; flex: none; color: #f5a623; font-size: 12px; line-height: 1; }
     .note-editor-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .note-editor-deviation { white-space: nowrap; color: #8a94a6; }
     .note-editor-octave { min-width: 38px; text-align: center; }
@@ -252,11 +253,13 @@
       <div id="bar-inputs" class="bar-inputs" style="display: none"></div>
       <div id="note-editor" class="note-editor" style="display: none">
         <div class="note-editor-header">
+          <span id="note-range-left" class="note-range-arrow" title="Selected note is below the visible range" aria-label="Selected note is below the visible range">←</span>
           <span id="note-editor-title" class="note-editor-title"></span>
           <span id="note-editor-deviation" class="note-editor-deviation"></span>
           <button id="note-octave-down" type="button" title="Show previous two-octave span" aria-label="Show previous two-octave span">−</button>
           <span id="note-editor-octave" class="note-editor-octave"></span>
           <button id="note-octave-up" type="button" title="Show next two-octave span" aria-label="Show next two-octave span">+</button>
+          <span id="note-range-right" class="note-range-arrow" title="Selected note is above the visible range" aria-label="Selected note is above the visible range">→</span>
         </div>
         <div id="note-keyboard" class="note-keyboard"></div>
         <div id="note-subcells" class="note-subcells"></div>
@@ -489,6 +492,7 @@
     let noteEditorSubcellIndex = 0;
     let noteEditorOctave = 4;
     let noteEditorSignature = '';
+    let noteEditorWasVisible = false;
     let stripDrag = null;
     let rotationDrag = null;
     let paintState = null;
@@ -2144,14 +2148,18 @@
       if (!stripVisible || drawTool !== 'notes') {
         editor.style.display = 'none';
         noteEditorSignature = '';
+        noteEditorWasVisible = false;
         return;
       }
       const layout = stripLayout();
       if (!layout) {
         editor.style.display = 'none';
         noteEditorSignature = '';
+        noteEditorWasVisible = false;
         return;
       }
+      const opening = !noteEditorWasVisible;
+      noteEditorWasVisible = true;
       const ring = layout.ring;
       if (noteEditorRingId !== ring.id) {
         noteEditorRingId = ring.id;
@@ -2175,6 +2183,13 @@
       noteEditorSubcellIndex = Math.max(0, Math.min(subCount - 1, noteEditorSubcellIndex));
       const currentNote = getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex);
       const info = noteKeyboardInfo(currentNote);
+      if (opening) {
+        const selectedOctave = Math.floor(info.midi / 12) - 1;
+        if (selectedOctave < noteEditorOctave) noteEditorOctave = selectedOctave;
+        else if (selectedOctave > noteEditorOctave + 1) noteEditorOctave = selectedOctave - 1;
+        noteEditorOctave = Math.max(-1, Math.min(9, noteEditorOctave));
+        noteEditorSignature = '';
+      }
       const signature = [
         ring.id, noteEditorCellIndex, noteEditorSubcellIndex, noteEditorOctave,
         ring.numCells, ring.rotation, ring.subdivisions.join(','), layout.linkedFrom ? layout.linkedFrom.id : ''
@@ -2252,6 +2267,10 @@
       const cents = Number.isFinite(info.cents) ? info.cents : 0;
       document.getElementById('note-editor-deviation').textContent = `${midiToNote(info.midi)} ${cents >= 0 ? '+' : ''}${cents.toFixed(1)}¢`;
       document.getElementById('note-editor-octave').textContent = `${noteEditorOctave}–${noteEditorOctave + 1}`;
+      const rangeStart = (noteEditorOctave + 1) * 12;
+      const rangeEnd = rangeStart + 23;
+      document.getElementById('note-range-left').style.display = info.midi < rangeStart ? 'inline' : 'none';
+      document.getElementById('note-range-right').style.display = info.midi > rangeEnd ? 'inline' : 'none';
       [...document.getElementById('note-keyboard').children].forEach(button => {
         const active = Number(button.dataset.midi) === info.midi;
         button.classList.toggle('active', active);
