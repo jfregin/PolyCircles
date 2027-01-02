@@ -399,7 +399,7 @@
     In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
     Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a piano key
-    or type scientific notation or a positive ratio. The +/− buttons shift the two-octave span.
+    or type scientific notation or a positive ratio. The +/− buttons or keys shift the two-octave span while this menu is active.
     V = velocity bars, G = gate bars, C = chance bars, N = notes (the same key again hides the panel);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
@@ -1938,16 +1938,8 @@
       }
     };
 
-    document.getElementById('note-octave-down').onclick = () => {
-      noteEditorOctave = Math.max(-1, noteEditorOctave - 1);
-      noteEditorSignature = '';
-      draw();
-    };
-    document.getElementById('note-octave-up').onclick = () => {
-      noteEditorOctave = Math.min(9, noteEditorOctave + 1);
-      noteEditorSignature = '';
-      draw();
-    };
+    document.getElementById('note-octave-down').onclick = () => shiftNoteEditorOctave(-1);
+    document.getElementById('note-octave-up').onclick = () => shiftNoteEditorOctave(1);
     document.getElementById('note-editor-input').onchange = (e) => {
       const ring = rings.find(r => r.id === noteEditorRingId);
       const current = ring ? getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex) : DEFAULT_NOTE;
@@ -2096,9 +2088,11 @@
       return `hsl(${hue}, 70%, 45%)`;
     }
 
-    function syncNoteEditorOctave(ring) {
-      const info = noteKeyboardInfo(getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex));
-      noteEditorOctave = Math.max(-1, Math.min(9, Math.floor(info.midi / 12) - 1));
+    function shiftNoteEditorOctave(delta) {
+      if (drawTool !== 'notes' || !stripVisible) return;
+      noteEditorOctave = Math.max(-1, Math.min(9, noteEditorOctave + delta));
+      noteEditorSignature = '';
+      draw();
     }
 
     function writeRingNote(ring, cellIndex, subIndex, note) {
@@ -2114,7 +2108,6 @@
       const note = normalizeDecimalSeparator(String(value).trim().toUpperCase());
       if (parseNote(note) === null) return false;
       writeRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex, note);
-      syncNoteEditorOctave(ring);
       updatePanels();
       draw();
       saveState();
@@ -2130,7 +2123,6 @@
       selectedRingId = ring.id;
       selectedCellIndex = dataIndex;
       selectedSubcellIndex = noteEditorSubcellIndex;
-      syncNoteEditorOctave(ring);
       noteEditorSignature = '';
       updatePanels();
       draw();
@@ -2142,7 +2134,6 @@
       selectedCellIndex = noteEditorCellIndex;
       noteEditorSubcellIndex = subIndex;
       selectedSubcellIndex = subIndex;
-      syncNoteEditorOctave(ring);
       noteEditorSignature = '';
       updatePanels();
       draw();
@@ -2166,7 +2157,6 @@
         noteEditorRingId = ring.id;
         noteEditorCellIndex = selectedRingId === ring.id && selectedCellIndex !== null && selectedCellIndex >= 0 && selectedCellIndex < ring.numCells ? selectedCellIndex : 0;
         noteEditorSubcellIndex = selectedRingId === ring.id && selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        syncNoteEditorOctave(ring);
         noteEditorSignature = '';
       }
       if (selectedRingId === ring.id && selectedCellIndex !== null && selectedCellIndex >= 0 && selectedCellIndex < ring.numCells &&
@@ -2174,13 +2164,11 @@
           selectedSubcellIndex < (ring.subdivisions[selectedCellIndex] || 1) && selectedSubcellIndex !== noteEditorSubcellIndex))) {
         noteEditorCellIndex = selectedCellIndex;
         noteEditorSubcellIndex = selectedSubcellIndex !== null ? selectedSubcellIndex : 0;
-        syncNoteEditorOctave(ring);
         noteEditorSignature = '';
       }
       if (noteEditorCellIndex < 0 || noteEditorCellIndex >= ring.numCells) {
         noteEditorCellIndex = 0;
         noteEditorSubcellIndex = 0;
-        syncNoteEditorOctave(ring);
         noteEditorSignature = '';
       }
       const subCount = ring.subdivisions[noteEditorCellIndex] || 1;
@@ -2885,6 +2873,12 @@
 
       if (lower === 'a') {
         addRing();
+        return;
+      }
+
+      if ((key === '+' || key === '=' || key === '-' || key === '_') && drawTool === 'notes' && stripVisible) {
+        e.preventDefault();
+        shiftNoteEditorOctave(key === '+' || key === '=' ? 1 : -1);
         return;
       }
 
