@@ -105,9 +105,9 @@
       padding: 4px;
       overflow-y: auto;
       color: #eee;
-      background: #16213e;
-      border: 1px solid #0f3460;
-      border-radius: 4px;
+      background: transparent;
+      border: none;
+      border-radius: 0;
     }
     .note-editor-header { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 10px; }
     .note-editor-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2353,8 +2353,10 @@
 
     function updateBarInputs() {
       const container = document.getElementById('bar-inputs');
+      container.style.visibility = '';
       if (drawTool === 'notes') {
-        container.style.display = 'none';
+        container.style.display = 'block';
+        container.style.visibility = 'hidden';
         container.dataset.signature = '';
         return;
       }
