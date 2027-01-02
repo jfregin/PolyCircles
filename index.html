@@ -2413,7 +2413,7 @@
     function updateBarInputs() {
       const container = document.getElementById('bar-inputs');
       container.style.visibility = '';
-      if (drawTool === 'notes') {
+      if (drawTool === 'notes' && stripVisible) {
         container.style.display = 'block';
         container.style.visibility = 'hidden';
         container.dataset.signature = '';
