@@ -112,17 +112,17 @@
     .note-editor-header { display: flex; align-items: center; gap: 4px; min-height: 16px; font-size: 10px; }
     .note-editor-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .note-editor-deviation { white-space: nowrap; color: #8a94a6; }
-    .note-editor-octave { min-width: 24px; text-align: center; }
+    .note-editor-octave { min-width: 38px; text-align: center; }
     .note-editor button { padding: 2px 4px; font-size: 9px; }
     .note-editor-header button { background: #2a3a5a; }
-    .note-keyboard { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1px; flex: none; }
-    .note-key { min-width: 0; height: 22px; padding: 0; border: 1px solid #0f3460; border-radius: 2px; }
-    .note-key.white { color: #1a1a2e; background: #d8d8d8; }
-    .note-key.black { color: #eee; background: #1a1a2e; }
+    .note-keyboard { position: relative; display: flex; gap: 0; height: 48px; flex: none; }
+    .note-key { min-width: 0; padding: 0; border: 1px solid #0f3460; border-radius: 0 0 3px 3px; }
+    .note-key.white { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; height: 48px; padding: 0 0 4px; color: #1a1a2e; background: #d8d8d8; }
+    .note-key.black { position: absolute; top: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: center; height: 30px; padding: 0 0 3px; color: #eee; background: #1a1a2e; }
     .note-key.active { color: #fff; border-color: #fff; }
     .note-key:disabled { opacity: 0.35; cursor: default; }
-    .note-cells, .note-subcells { display: flex; flex-wrap: wrap; gap: 2px; flex: none; }
-    .note-cell, .note-subcell { min-width: 24px; min-height: 18px; color: #eee; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 2px; white-space: nowrap; }
+    .note-cells, .note-subcells { display: grid; gap: 2px; width: 100%; flex: none; }
+    .note-cell, .note-subcell { min-width: 0; min-height: 18px; overflow: hidden; text-overflow: ellipsis; color: #eee; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 2px; white-space: nowrap; }
     .note-cell.selected, .note-subcell.selected { color: #fff; }
     .note-editor-input-row { display: flex; align-items: center; gap: 4px; flex: none; font-size: 10px; }
     .note-editor-input { position: static; width: 120px; height: 20px; font-size: 10px; text-align: left; }
@@ -254,9 +254,9 @@
         <div class="note-editor-header">
           <span id="note-editor-title" class="note-editor-title"></span>
           <span id="note-editor-deviation" class="note-editor-deviation"></span>
-          <button id="note-octave-down" type="button" title="Previous octave" aria-label="Previous octave">−</button>
+          <button id="note-octave-down" type="button" title="Show previous two-octave span" aria-label="Show previous two-octave span">−</button>
           <span id="note-editor-octave" class="note-editor-octave"></span>
-          <button id="note-octave-up" type="button" title="Next octave" aria-label="Next octave">+</button>
+          <button id="note-octave-up" type="button" title="Show next two-octave span" aria-label="Show next two-octave span">+</button>
         </div>
         <div id="note-keyboard" class="note-keyboard"></div>
         <div id="note-subcells" class="note-subcells"></div>
@@ -398,9 +398,9 @@
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
     In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
-    Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a keyboard key
-    or type scientific notation or a positive ratio. V = velocity bars, G = gate bars, C = chance bars,
-    N = notes (the same key again hides the panel);
+    Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a piano key
+    or type scientific notation or a positive ratio. The +/− buttons shift the two-octave span.
+    V = velocity bars, G = gate bars, C = chance bars, N = notes (the same key again hides the panel);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
     The top modulation matrix (X) live-links Notes, Velocity, Gates, and Chance from other rings,
@@ -2056,7 +2056,7 @@
     }
 
     function clampStripTop(value) {
-      const maxTop = drawTool === 'notes' ? STRIP_BAR_BOTTOM - 100 : MAX_STRIP_TOP;
+      const maxTop = drawTool === 'notes' ? STRIP_BAR_BOTTOM - 120 : MAX_STRIP_TOP;
       return Math.max(MIN_STRIP_TOP, Math.min(maxTop, value));
     }
 
@@ -2198,18 +2198,39 @@
         noteEditorSignature = signature;
         const keyboard = document.getElementById('note-keyboard');
         keyboard.innerHTML = '';
-        for (let pitch = 0; pitch < 12; pitch++) {
-          const midi = (noteEditorOctave + 1) * 12 + pitch;
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = `note-key ${NOTE_BLACK_PITCH_CLASSES.has(pitch) ? 'black' : 'white'}`;
-          button.textContent = NOTE_NAMES[pitch];
-          button.disabled = midi < 0 || midi > 127;
-          button.onclick = () => commitNoteEditorNote(midiToNote(midi));
-          keyboard.appendChild(button);
+        const blackKeys = [];
+        const whiteKeyCount = 14;
+        const startMidi = (noteEditorOctave + 1) * 12;
+        let whiteIndex = 0;
+        for (let octaveOffset = 0; octaveOffset < 2; octaveOffset++) {
+          for (let pitch = 0; pitch < 12; pitch++) {
+            const midi = startMidi + octaveOffset * 12 + pitch;
+            const black = NOTE_BLACK_PITCH_CLASSES.has(pitch);
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = `note-key ${black ? 'black' : 'white'}`;
+            button.dataset.midi = midi;
+            button.textContent = pitch === 0 ? midiToNote(midi) : NOTE_NAMES[pitch];
+            button.title = midiToNote(midi);
+            button.setAttribute('aria-label', midiToNote(midi));
+            button.disabled = midi < 0 || midi > 127;
+            button.onclick = () => commitNoteEditorNote(midiToNote(midi));
+            if (black) blackKeys.push({ button, whiteIndex });
+            else {
+              keyboard.appendChild(button);
+              whiteIndex++;
+            }
+          }
+        }
+        const blackWidth = 100 / whiteKeyCount * 0.62;
+        for (const key of blackKeys) {
+          key.button.style.width = `${blackWidth}%`;
+          key.button.style.left = `${key.whiteIndex * 100 / whiteKeyCount - blackWidth / 2}%`;
+          keyboard.appendChild(key.button);
         }
         const cells = document.getElementById('note-cells');
         cells.innerHTML = '';
+        cells.style.gridTemplateColumns = layout.cells.length ? `repeat(${layout.cells.length}, minmax(0, 1fr))` : '';
         for (const cell of layout.cells) {
           const dataIndex = cell.dataIndex;
           const button = document.createElement('button');
@@ -2224,6 +2245,7 @@
         }
         const subcells = document.getElementById('note-subcells');
         subcells.innerHTML = '';
+        subcells.style.gridTemplateColumns = `repeat(${subCount}, minmax(0, 1fr))`;
         for (let subIndex = 0; subIndex < subCount; subIndex++) {
           const button = document.createElement('button');
           button.type = 'button';
@@ -2235,15 +2257,15 @@
           };
           subcells.appendChild(button);
         }
-        subcells.style.display = subCount > 1 ? 'flex' : 'none';
+        subcells.style.display = subCount > 1 ? 'grid' : 'none';
       }
       const linkLabel = layout.linkedFrom ? ` ← ${ringLabel(ring)}` : '';
       document.getElementById('note-editor-title').textContent = `${ringLabel(layout.linkedFrom || ring)}${linkLabel} — Notes`;
       const cents = Number.isFinite(info.cents) ? info.cents : 0;
       document.getElementById('note-editor-deviation').textContent = `${midiToNote(info.midi)} ${cents >= 0 ? '+' : ''}${cents.toFixed(1)}¢`;
-      document.getElementById('note-editor-octave').textContent = String(noteEditorOctave);
-      [...document.getElementById('note-keyboard').children].forEach((button, pitch) => {
-        const active = info.midi % 12 === pitch && Math.floor(info.midi / 12) - 1 === noteEditorOctave;
+      document.getElementById('note-editor-octave').textContent = `${noteEditorOctave}–${noteEditorOctave + 1}`;
+      [...document.getElementById('note-keyboard').children].forEach(button => {
+        const active = Number(button.dataset.midi) === info.midi;
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', String(active));
         button.style.backgroundColor = active ? noteDeviationColor(cents) : '';
