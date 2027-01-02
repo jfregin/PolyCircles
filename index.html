@@ -130,7 +130,9 @@
     .note-inline-input { min-width: 0; width: 100%; height: 16px; padding: 0 2px; color: #eee; background: transparent; border: none; outline: none; font: inherit; font-size: 9px; }
     .note-inline-field:focus-within { border-color: #fff; }
     .mod-matrix-toggle { top: 28px; right: 74px; padding: 6px; }
-    .mod-matrix {
+    .settings-toggle { top: 28px; right: 120px; padding: 6px; }
+    .mod-matrix,
+    .settings-panel {
       position: absolute;
       top: 64px;
       left: 20px;
@@ -146,7 +148,8 @@
       border-radius: 4px;
       font-size: 12px;
     }
-    .mod-matrix-title { margin-bottom: 6px; font-size: 12px; }
+    .mod-matrix-title,
+    .settings-title { margin-bottom: 6px; font-size: 12px; }
     .mod-matrix-row {
       display: grid;
       grid-template-columns: 90px repeat(4, minmax(0, 1fr));
@@ -199,6 +202,13 @@
       grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
+    .transport-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      align-items: end;
+    }
+    .transport-row button { width: 100%; padding: 6px 8px; font-size: 0.75em; }
     .field {
       display: flex;
       flex-direction: column;
@@ -271,6 +281,31 @@
         <div class="mod-matrix-title">Modulation matrix</div>
         <div id="mod-matrix-rows"></div>
       </div>
+      <div id="settings-panel" class="settings-panel" style="display: none">
+        <div class="settings-title">Settings</div>
+        <div class="form-grid">
+          <div class="field field-full">
+            <label>A2 Reference (Hz)</label>
+            <input type="text" inputmode="decimal" id="reference-frequency" value="110" min="1" max="2000" step="0.1" title="Reference frequency for scientific tuning and fractional ratios">
+          </div>
+          <div class="field">
+            <label>Ring Scale</label>
+            <input type="text" inputmode="decimal" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
+          </div>
+          <div class="field">
+            <label>Inner Radius</label>
+            <input type="text" inputmode="decimal" id="inner-radius" value="0.6" min="0.1" max="2.0" step="0.1">
+          </div>
+          <div class="field">
+            <label>Ring Width</label>
+            <input type="text" inputmode="decimal" id="ring-width" value="0.7" min="0.2" max="2.0" step="0.1">
+          </div>
+          <div class="field">
+            <label>Ring Distance</label>
+            <input type="text" inputmode="decimal" id="ring-distance" value="0.45" min="0.1" max="2.0" step="0.1">
+          </div>
+        </div>
+      </div>
       <button id="view-toggle" class="view-toggle" title="Switch to row view">
         <svg id="icon-circles" width="16" height="16" viewBox="0 0 16 16" style="display: none">
           <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/>
@@ -287,6 +322,12 @@
           <rect x="9" y="2" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
           <rect x="2" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
           <rect x="9" y="9" width="5" height="5" fill="none" stroke="currentColor" stroke-width="1.2"/>
+        </svg>
+      </button>
+      <button id="settings-toggle" class="view-toggle settings-toggle" title="Toggle settings" aria-label="Toggle settings" aria-controls="settings-panel" aria-expanded="false">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+          <circle cx="12" cy="12" r="3"/>
         </svg>
       </button>
       <button id="strip-arrow" class="view-toggle strip-arrow" title="Hide bars">▼</button>
@@ -313,25 +354,12 @@
       <div class="panel-section visible" id="global-panel">
         <h3>Global</h3>
         <div class="form-grid">
-          <div class="field">
-            <label>Tempo (BPM)</label>
-            <input type="text" inputmode="decimal" id="bpm" value="120" min="20" max="300">
-          </div>
-          <div class="field">
-            <label>Ring Scale</label>
-            <input type="text" inputmode="decimal" id="ring-scale" value="2.0" min="0.5" max="2.0" step="0.1">
-          </div>
-          <div class="field">
-            <label>Ring Width</label>
-            <input type="text" inputmode="decimal" id="ring-width" value="0.7" min="0.2" max="2.0" step="0.1">
-          </div>
-          <div class="field">
-            <label>Ring Distance</label>
-            <input type="text" inputmode="decimal" id="ring-distance" value="0.45" min="0.1" max="2.0" step="0.1">
-          </div>
-          <div class="field field-full">
-            <label>A2 Reference (Hz)</label>
-            <input type="text" inputmode="decimal" id="reference-frequency" value="110" min="1" max="2000" step="0.1" title="Reference frequency for scientific tuning and fractional ratios">
+          <div class="transport-row field-full">
+            <button id="toggle">▶ Start</button>
+            <div class="field">
+              <label>Tempo (BPM)</label>
+              <input type="text" inputmode="decimal" id="bpm" value="120" min="20" max="300">
+            </div>
           </div>
           <div class="field field-full">
             <label>MIDI Output</label>
@@ -339,9 +367,6 @@
               <option value="">Click sound (no MIDI)</option>
             </select>
           </div>
-        </div>
-        <div class="button-row">
-          <button id="toggle">▶ Start</button>
         </div>
       </div>
       <div class="panel-section" id="ring-panel">
@@ -393,7 +418,7 @@
   <p class="info">
     Click a ring to select it and the cell under the cursor. Each ring has its own cycle length
     and rotation. Drag a ring or its selected grip in circle or row view to rotate it; Snap switches between cell and degree input.
-    Ring Width changes thickness; Ring Distance controls the spacing between rings.
+    Ring Width changes thickness; Ring Distance controls the spacing between rings. The Settings gear contains tuning and geometry controls, including Inner Radius.
     Probability 0–100% per ring and per cell — the effective chance is the
     product of both; the playhead always advances, but sound only plays when the roll succeeds
     (grey highlight = skipped). The view button switches between circular and row (timeline) view.
@@ -431,7 +456,8 @@
 
     const BASE_THICKNESS = 22;
     const BASE_SPACING = 38;
-    const BASE_START_RADIUS = 33;
+    const BASE_START_RADIUS = 55;
+    const DEFAULT_INNER_RADIUS = 0.6;
     const SPACING_MULT = 0.45;
     const MAX_CELLS = 64;
     const MAX_SUBCELLS = 16;
@@ -482,6 +508,7 @@
     let soloRingId = null;
     let viewMode = 'circular';
     let modMatrixVisible = false;
+    let settingsVisible = false;
     let drawTool = 'velocity';
     let stripVisible = true;
     let stripTop = STRIP_TOP;
@@ -512,7 +539,7 @@
 
     let RING_THICKNESS = BASE_THICKNESS;
     let RING_SPACING = BASE_SPACING;
-    let START_RADIUS = BASE_START_RADIUS;
+    let START_RADIUS = BASE_START_RADIUS * DEFAULT_INNER_RADIUS;
 
     let addButtonFlashStart = 0;
     let addButtonAnimating = false;
@@ -644,9 +671,11 @@
           ringScale: document.getElementById('ring-scale').value,
           ringWidth: document.getElementById('ring-width').value,
           ringDistance: document.getElementById('ring-distance').value,
+          innerRadius: document.getElementById('inner-radius')?.value || String(DEFAULT_INNER_RADIUS),
           referenceFrequency: document.getElementById('reference-frequency')?.value || String(STANDARD_A2_FREQUENCY),
           view: viewMode,
           modMatrixVisible: modMatrixVisible,
+          settingsVisible: settingsVisible,
           drawTool: drawTool,
           stripVisible: stripVisible,
           stripTop: stripTop,
@@ -739,12 +768,20 @@
           if (state.globals.ringScale) document.getElementById('ring-scale').value = formatNumericValue(state.globals.ringScale);
           if (state.globals.ringWidth !== undefined) document.getElementById('ring-width').value = formatNumericValue(state.globals.ringWidth);
           if (state.globals.ringDistance !== undefined) document.getElementById('ring-distance').value = formatNumericValue(state.globals.ringDistance);
+          if (state.globals.innerRadius !== undefined) {
+            const innerRadius = parseNumericValue(state.globals.innerRadius);
+            if (Number.isFinite(innerRadius) && innerRadius > 0) {
+              document.getElementById('inner-radius').value = formatNumericValue(innerRadius);
+            }
+          }
           const referenceInput = document.getElementById('reference-frequency');
           if (referenceInput && state.globals.referenceFrequency !== undefined) {
             referenceInput.value = formatNumericValue(normalizeReferenceFrequency(state.globals.referenceFrequency));
           }
           if (state.globals.view === 'rows' || state.globals.view === 'circular') viewMode = state.globals.view;
           if (typeof state.globals.modMatrixVisible === 'boolean') modMatrixVisible = state.globals.modMatrixVisible;
+          if (typeof state.globals.settingsVisible === 'boolean') settingsVisible = state.globals.settingsVisible;
+          if (settingsVisible) modMatrixVisible = false;
           if (state.globals.midiOutputId !== undefined) preferredMidiOutputId = state.globals.midiOutputId;
           if (DRAW_TOOLS.includes(state.globals.drawTool)) drawTool = state.globals.drawTool;
           if (typeof state.globals.stripVisible === 'boolean') stripVisible = state.globals.stripVisible;
@@ -813,6 +850,12 @@
       return parseNumericValue(document.getElementById('ring-scale').value) || 1.0;
     }
 
+    function getInnerRadiusFactor() {
+      const input = document.getElementById('inner-radius');
+      const value = input ? parseNumericValue(input.value) : NaN;
+      return Number.isFinite(value) && value > 0 ? value : DEFAULT_INNER_RADIUS;
+    }
+
     function getRingWidth() {
       return parseNumericValue(document.getElementById('ring-width').value) || 0.7;
     }
@@ -831,7 +874,7 @@
       const scale = getRingScale();
       RING_THICKNESS = BASE_THICKNESS * scale * getRingWidth();
       RING_SPACING = BASE_SPACING * scale * getRingDistance();
-      START_RADIUS = BASE_START_RADIUS * scale;
+      START_RADIUS = BASE_START_RADIUS * scale * getInnerRadiusFactor();
       assignRadii();
       draw();
     }
@@ -1751,8 +1794,27 @@
       if (modMatrixVisible) updateModMatrix();
     }
 
+    function updateSettingsVisibility() {
+      document.getElementById('settings-panel').style.display = settingsVisible ? 'block' : 'none';
+      document.getElementById('settings-toggle').setAttribute('aria-expanded', String(settingsVisible));
+    }
+
+    function toggleSettings() {
+      settingsVisible = !settingsVisible;
+      if (settingsVisible) {
+        modMatrixVisible = false;
+        updateModMatrixVisibility();
+      }
+      updateSettingsVisibility();
+      saveState();
+    }
+
     function toggleModMatrix() {
       modMatrixVisible = !modMatrixVisible;
+      if (modMatrixVisible) {
+        settingsVisible = false;
+        updateSettingsVisibility();
+      }
       updateModMatrixVisibility();
       saveState();
     }
@@ -1961,11 +2023,13 @@
       selectedRingId = null;
       selectedCellIndex = null;
       selectedSubcellIndex = null;
-      const wasVisible = stripVisible || modMatrixVisible;
+      const wasVisible = stripVisible || modMatrixVisible || settingsVisible;
       stripVisible = false;
       modMatrixVisible = false;
+      settingsVisible = false;
       updateStripVisibility();
       updateModMatrixVisibility();
+      updateSettingsVisibility();
       if (wasVisible) saveState(false);
     }
 
@@ -2773,6 +2837,8 @@
     document.getElementById('ring-width').oninput = applyLayout;
     document.getElementById('ring-distance').onchange = (e) => { e.target.value = formatNumericValue(getRingDistance()); applyLayout(); saveState(); };
     document.getElementById('ring-distance').oninput = applyLayout;
+    document.getElementById('inner-radius').onchange = (e) => { e.target.value = formatNumericValue(getInnerRadiusFactor()); applyLayout(); saveState(); };
+    document.getElementById('inner-radius').oninput = applyLayout;
     document.getElementById('midi-output').onchange = (e) => {
       panicMidi(midiOutput);
       preferredMidiOutputId = e.target.value;
@@ -2835,6 +2901,7 @@
       setDrawTool(nextDrawTool(), true);
     };
     document.getElementById('mod-matrix-toggle').onclick = toggleModMatrix;
+    document.getElementById('settings-toggle').onclick = toggleSettings;
     document.getElementById('strip-arrow').onclick = toggleStrip;
     document.getElementById('view-toggle').onclick = () => {
       viewMode = viewMode === 'circular' ? 'rows' : 'circular';
@@ -3043,6 +3110,7 @@
     updateDrawToolButton();
     updateStripVisibility();
     updateModMatrixVisibility();
+    updateSettingsVisibility();
     setupMidi();
   </script>
 </body>
