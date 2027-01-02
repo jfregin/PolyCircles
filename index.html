@@ -1234,7 +1234,7 @@
       }
       drawRotationHandle();
       drawStrip();
-      updateNoteEditor();
+      updateStripVisibility();
       drawAddButton();
       updateBarInputs();
     }
@@ -2022,24 +2022,32 @@
       const cellGap = 4 * gapScale;
       const availableWidth = Math.max(1, STRIP_W - desiredGapTotal * gapScale);
       const cellWidth = availableWidth / n;
-      const bars = [];
       const cells = [];
       let x = STRIP_X;
       for (let v = 0; v < n; v++) {
         const dataIndex = rotationDataIndex(ring, v);
         const subCount = ring.subdivisions[dataIndex] || 1;
         const barW = cellWidth / subCount;
-        const cellX = x;
         if (barW <= 0) return null;
-        for (let j = 0; j < subCount; j++) {
-          bars.push({ dataIndex, subIndex: j, x, w: barW, visualCell: v });
-          x += barW;
-          if (j < subCount - 1) x += subGap;
-        }
-        cells.push({ dataIndex, visualCell: v, x: cellX, w: cellWidth, subCount });
-        if (v < n - 1) x += cellGap;
+        cells.push({ dataIndex, visualCell: v, x, w: cellWidth, subCount, barW });
+        x += cellWidth + (subCount - 1) * subGap + (v < n - 1 ? cellGap : 0);
       }
-      return { ring, bars, cells, linkedFrom: linked ? active : null };
+      const layout = { ring, cells, subGap, linkedFrom: linked ? active : null };
+      if (drawTool !== 'notes') layout.bars = stripBars(layout);
+      return layout;
+    }
+
+    function stripBars(layout) {
+      const bars = [];
+      for (const cell of layout.cells) {
+        let x = cell.x;
+        for (let subIndex = 0; subIndex < cell.subCount; subIndex++) {
+          bars.push({ dataIndex: cell.dataIndex, subIndex, x, w: cell.barW, visualCell: cell.visualCell });
+          x += cell.barW;
+          if (subIndex < cell.subCount - 1) x += layout.subGap;
+        }
+      }
+      return bars;
     }
 
     function clampStripTop(value) {
@@ -2053,6 +2061,10 @@
 
     function stripLineY() {
       return stripVisible ? stripTop : STRIP_BAR_BOTTOM;
+    }
+
+    function isNoteStripPointerTarget(y) {
+      return drawTool === 'notes' && stripVisible && y >= stripTop;
     }
 
     function getRingNote(ring, cellIndex, subIndex) {
@@ -2169,23 +2181,7 @@
       return label;
     }
 
-    function updateNoteEditor() {
-      const editor = document.getElementById('note-editor');
-      if (!stripVisible || drawTool !== 'notes') {
-        editor.style.display = 'none';
-        noteEditorSignature = '';
-        noteEditorWasVisible = false;
-        return;
-      }
-      const layout = stripLayout();
-      if (!layout) {
-        editor.style.display = 'none';
-        noteEditorSignature = '';
-        noteEditorWasVisible = false;
-        return;
-      }
-      const opening = !noteEditorWasVisible;
-      noteEditorWasVisible = true;
+    function reconcileNoteEditorSelection(layout) {
       const ring = layout.ring;
       if (noteEditorRingId !== ring.id) {
         noteEditorRingId = ring.id;
@@ -2207,15 +2203,49 @@
       }
       const subCount = ring.subdivisions[noteEditorCellIndex] || 1;
       noteEditorSubcellIndex = Math.max(0, Math.min(subCount - 1, noteEditorSubcellIndex));
+      return ring;
+    }
+
+    function syncNoteEditorVisibility() {
+      if (!stripVisible || drawTool !== 'notes') {
+        noteEditorWasVisible = false;
+        return;
+      }
+      const layout = stripLayout();
+      if (!layout) {
+        noteEditorWasVisible = false;
+        return;
+      }
+      const opening = !noteEditorWasVisible;
+      noteEditorWasVisible = true;
+      if (!opening) return;
+      const ring = reconcileNoteEditorSelection(layout);
       const currentNote = getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex);
       const info = noteKeyboardInfo(currentNote);
-      if (opening) {
-        const selectedOctave = Math.floor(info.midi / 12) - 1;
-        if (selectedOctave < noteEditorOctave) noteEditorOctave = selectedOctave;
-        else if (selectedOctave > noteEditorOctave + 1) noteEditorOctave = selectedOctave - 1;
-        noteEditorOctave = Math.max(-1, Math.min(9, noteEditorOctave));
+      const selectedOctave = Math.floor(info.midi / 12) - 1;
+      if (selectedOctave < noteEditorOctave) noteEditorOctave = selectedOctave;
+      else if (selectedOctave > noteEditorOctave + 1) noteEditorOctave = selectedOctave - 1;
+      noteEditorOctave = Math.max(-1, Math.min(9, noteEditorOctave));
+      noteEditorSignature = '';
+    }
+
+    function updateNoteEditor() {
+      const editor = document.getElementById('note-editor');
+      if (!stripVisible || drawTool !== 'notes') {
+        editor.style.display = 'none';
         noteEditorSignature = '';
+        return;
       }
+      const layout = stripLayout();
+      if (!layout) {
+        editor.style.display = 'none';
+        noteEditorSignature = '';
+        return;
+      }
+      const ring = reconcileNoteEditorSelection(layout);
+      const subCount = ring.subdivisions[noteEditorCellIndex] || 1;
+      const currentNote = getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex);
+      const info = noteKeyboardInfo(currentNote);
       const signature = [
         ring.id, noteEditorCellIndex, noteEditorSubcellIndex, noteEditorOctave,
         ring.numCells, ring.rotation, ring.subdivisions.join(','), layout.linkedFrom ? layout.linkedFrom.id : ''
@@ -2385,6 +2415,7 @@
     }
 
     function stripBarAt(x, y) {
+      if (drawTool === 'notes') return null;
       const layout = stripLayout();
       if (!layout || y < stripTop) return null;
       const bar = layout.bars.find(b => x >= b.x && x <= b.x + b.w);
@@ -2413,13 +2444,18 @@
     function updateBarInputs() {
       const container = document.getElementById('bar-inputs');
       container.style.visibility = '';
-      if (drawTool === 'notes' && stripVisible) {
+      if (!stripVisible) {
+        container.style.display = 'none';
+        container.dataset.signature = '';
+        return;
+      }
+      if (drawTool === 'notes') {
         container.style.display = 'block';
         container.style.visibility = 'hidden';
         container.dataset.signature = '';
         return;
       }
-      const layout = stripVisible ? stripLayout() : null;
+      const layout = stripLayout();
       if (!layout) {
         container.style.display = 'none';
         container.dataset.signature = '';
@@ -2512,7 +2548,7 @@
         e.preventDefault();
         return;
       }
-      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
+      if (isNoteStripPointerTarget(y)) return;
       const onAddButton = Math.hypot(x - ADD_BUTTON_X, y - ADD_BUTTON_Y) <= ADD_BUTTON_HIT_RADIUS;
       if (e.button === 0 && !onAddButton && !(stripVisible && y >= stripTop)) {
         const handle = rotationHandleAt(x, y);
@@ -2559,7 +2595,6 @@
         }
         stripTop = clampStripTop(stripDrag.startTop + delta * (CANVAS_HEIGHT / rect.height));
         canvas.style.cursor = 'ns-resize';
-        updateStripVisibility();
         draw();
         return;
       }
@@ -2601,7 +2636,7 @@
         canvas.style.cursor = 'grabbing';
         return;
       }
-      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
+      if (isNoteStripPointerTarget(y)) return;
       if (stripDrag || rotationDrag) return;
       if (!paintState) {
         const overHandle = rotationHandleAt(x, y);
@@ -2677,7 +2712,7 @@
         return;
       }
 
-      if (drawTool === 'notes' && stripVisible && y >= stripTop) return;
+      if (isNoteStripPointerTarget(y)) return;
       if (stripVisible && y >= stripTop) {
         const target = stripBarAt(x, y);
         if (target) {
@@ -2773,6 +2808,7 @@
       arrow.style.cursor = 'pointer';
       arrow.style.touchAction = 'auto';
       toolButton.style.display = stripVisible ? '' : 'none';
+      syncNoteEditorVisibility();
       updateNoteEditor();
     }
     function setDrawTool(tool, forceShow = false) {
@@ -2786,14 +2822,12 @@
       }
       if (drawTool === 'notes') stripTop = clampStripTop(stripTop);
       updateDrawToolButton();
-      updateStripVisibility();
       draw();
       saveState();
     }
     function toggleStrip() {
       if (!stripVisible) ensureRingSelection();
       stripVisible = !stripVisible;
-      updateStripVisibility();
       draw();
       saveState();
     }
