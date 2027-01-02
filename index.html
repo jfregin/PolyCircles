@@ -116,17 +116,19 @@
     .note-editor-octave { min-width: 38px; text-align: center; }
     .note-editor button { padding: 2px 4px; font-size: 9px; }
     .note-editor-header button { background: #2a3a5a; }
-    .note-keyboard { position: relative; display: flex; gap: 0; height: 48px; flex: none; }
+    .note-keyboard { position: relative; display: flex; gap: 0; height: 64px; flex: none; }
     .note-key { min-width: 0; padding: 0; border: 1px solid #0f3460; border-radius: 0 0 3px 3px; }
-    .note-key.white { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; height: 48px; padding: 0 0 4px; color: #1a1a2e; background: #d8d8d8; }
-    .note-key.black { position: absolute; top: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: center; height: 30px; padding: 0 0 3px; color: #eee; background: #1a1a2e; }
+    .note-key.white { flex: 1 1 0; display: flex; align-items: flex-end; justify-content: center; height: 64px; padding: 0 0 4px; color: #1a1a2e; background: #d8d8d8; }
+    .note-key.black { position: absolute; top: 0; z-index: 2; display: flex; align-items: flex-end; justify-content: center; height: 40px; padding: 0 0 3px; color: #eee; background: #1a1a2e; }
     .note-key.active { color: #fff; border-color: #fff; }
     .note-key:disabled { opacity: 0.35; cursor: default; }
     .note-cells, .note-subcells { display: grid; gap: 2px; width: 100%; flex: none; }
     .note-cell, .note-subcell { min-width: 0; min-height: 18px; overflow: hidden; text-overflow: ellipsis; color: #eee; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 2px; white-space: nowrap; }
     .note-cell.selected, .note-subcell.selected { color: #fff; }
-    .note-editor-input-row { display: flex; align-items: center; gap: 4px; flex: none; font-size: 10px; }
-    .note-editor-input { position: static; width: 120px; height: 20px; font-size: 10px; text-align: left; }
+    .note-inline-field { display: flex; align-items: center; gap: 2px; padding: 2px 4px; }
+    .note-field-index { flex: none; color: #8a94a6; font-size: 9px; }
+    .note-inline-input { min-width: 0; width: 100%; height: 16px; padding: 0 2px; color: #eee; background: transparent; border: none; outline: none; font: inherit; font-size: 9px; }
+    .note-inline-field:focus-within { border-color: #fff; }
     .mod-matrix-toggle { top: 28px; right: 74px; padding: 6px; }
     .mod-matrix {
       position: absolute;
@@ -264,10 +266,6 @@
         <div id="note-keyboard" class="note-keyboard"></div>
         <div id="note-subcells" class="note-subcells"></div>
         <div id="note-cells" class="note-cells"></div>
-        <div class="note-editor-input-row">
-          <label for="note-editor-input">Note</label>
-          <input id="note-editor-input" class="bar-value-input note-editor-input" type="text" value="C4">
-        </div>
       </div>
       <div id="mod-matrix" class="mod-matrix" style="display: none">
         <div class="mod-matrix-title">Modulation matrix</div>
@@ -402,7 +400,7 @@
     In the bottom strip, drag vertically on the active ring's bars to draw velocity, gate, or chance;
     click a bar to select that subcell. Small fields below the bars edit exact values for every subcell.
     Use the eighth-note switch or N for the note editor: select a cell or subcell, then click a piano key
-    or type scientific notation or a positive ratio. The +/− buttons or keys shift the two-octave span while this menu is active.
+    or type directly in the selected field using scientific notation or a positive ratio. The +/− buttons or keys shift the two-octave span while this menu is active.
     V = velocity bars, G = gate bars, C = chance bars, N = notes (the same key again hides the panel);
     drag the bottom divider to resize the strip; the arrow hides/shows it.
     Click the ring title to rename a ring; names also appear as row labels.
@@ -1944,13 +1942,6 @@
 
     document.getElementById('note-octave-down').onclick = () => shiftNoteEditorOctave(-1);
     document.getElementById('note-octave-up').onclick = () => shiftNoteEditorOctave(1);
-    document.getElementById('note-editor-input').onchange = (e) => {
-      const ring = rings.find(r => r.id === noteEditorRingId);
-      const current = ring ? getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex) : DEFAULT_NOTE;
-      const committed = commitNoteEditorNote(e.target.value);
-      if (!committed && ring) e.target.value = current;
-      else if (committed) e.target.value = committed;
-    };
 
     function getRowRingAt(y) {
       const orderedRings = getRowsOrderedRings();
@@ -2143,6 +2134,41 @@
       draw();
     }
 
+    function handleNoteEditorInput(e) {
+      const ring = rings.find(r => r.id === noteEditorRingId);
+      const current = ring ? getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex) : DEFAULT_NOTE;
+      const committed = commitNoteEditorNote(e.target.value);
+      if (!committed && ring) e.target.value = current;
+      else if (committed) e.target.value = committed;
+    }
+
+    function makeNoteEditorField(className, index, note, editable, onSelect) {
+      if (!editable) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = className;
+        button.textContent = `${index + 1}: ${note}`;
+        button.onclick = onSelect;
+        return button;
+      }
+      const label = document.createElement('label');
+      label.className = `${className} selected note-inline-field`;
+      const indexLabel = document.createElement('span');
+      indexLabel.className = 'note-field-index';
+      indexLabel.textContent = `${index + 1}:`;
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'note-inline-input';
+      input.value = note;
+      input.spellcheck = false;
+      input.setAttribute('aria-label', `Note for field ${index + 1}`);
+      input.onchange = handleNoteEditorInput;
+      label.appendChild(indexLabel);
+      label.appendChild(input);
+      label.inlineInput = input;
+      return label;
+    }
+
     function updateNoteEditor() {
       const editor = document.getElementById('note-editor');
       if (!stripVisible || drawTool !== 'notes') {
@@ -2236,28 +2262,24 @@
         cells.style.gridTemplateColumns = layout.cells.length ? `repeat(${layout.cells.length}, minmax(0, 1fr))` : '';
         for (const cell of layout.cells) {
           const dataIndex = cell.dataIndex;
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'note-cell';
-          button.dataset.dataIndex = dataIndex;
-          button.onclick = () => {
+          const note = getRingNote(ring, dataIndex, dataIndex === noteEditorCellIndex ? noteEditorSubcellIndex : 0);
+          const button = makeNoteEditorField('note-cell', dataIndex, note, dataIndex === noteEditorCellIndex && cell.subCount === 1, () => {
             const current = rings.find(r => r.id === ring.id);
             if (current) selectNoteCell(current, dataIndex);
-          };
+          });
+          button.dataset.dataIndex = dataIndex;
           cells.appendChild(button);
         }
         const subcells = document.getElementById('note-subcells');
         subcells.innerHTML = '';
         subcells.style.gridTemplateColumns = `repeat(${subCount}, minmax(0, 1fr))`;
         for (let subIndex = 0; subIndex < subCount; subIndex++) {
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'note-subcell';
-          button.dataset.subIndex = subIndex;
-          button.onclick = () => {
+          const note = getRingNote(ring, noteEditorCellIndex, subIndex);
+          const button = makeNoteEditorField('note-subcell', subIndex, note, subCount > 1 && subIndex === noteEditorSubcellIndex, () => {
             const current = rings.find(r => r.id === ring.id);
             if (current) selectNoteSubcell(current, subIndex);
-          };
+          });
+          button.dataset.subIndex = subIndex;
           subcells.appendChild(button);
         }
         subcells.style.display = subCount > 1 ? 'grid' : 'none';
@@ -2282,7 +2304,13 @@
         const dataIndex = Number(button.dataset.dataIndex);
         const note = getRingNote(ring, dataIndex, dataIndex === noteEditorCellIndex ? noteEditorSubcellIndex : 0);
         const selected = dataIndex === noteEditorCellIndex;
-        button.textContent = `${dataIndex + 1}: ${note}`;
+        if (selected && button.inlineInput) {
+          if (document.activeElement !== button.inlineInput) button.inlineInput.value = note;
+          button.inlineInput.setAttribute('aria-label', `Cell ${dataIndex + 1} note`);
+          button.inlineInput.title = 'Scientific notation or a positive ratio';
+        } else {
+          button.textContent = `${dataIndex + 1}: ${note}`;
+        }
         button.classList.toggle('selected', selected);
         button.style.borderColor = selected ? ring.color : '';
         button.style.backgroundColor = selected ? dimColor(ring.color, 0.35) : '';
@@ -2293,17 +2321,19 @@
         const subIndex = Number(button.dataset.subIndex);
         const note = getRingNote(ring, noteEditorCellIndex, subIndex);
         const selected = subIndex === noteEditorSubcellIndex;
-        button.textContent = `${subIndex + 1}: ${note}`;
+        if (selected && button.inlineInput) {
+          if (document.activeElement !== button.inlineInput) button.inlineInput.value = note;
+          button.inlineInput.setAttribute('aria-label', `Cell ${noteEditorCellIndex + 1} subcell ${subIndex + 1} note`);
+          button.inlineInput.title = 'Scientific notation or a positive ratio';
+        } else {
+          button.textContent = `${subIndex + 1}: ${note}`;
+        }
         button.classList.toggle('selected', selected);
         button.style.borderColor = selected ? ring.color : '';
         button.style.backgroundColor = selected ? dimColor(ring.color, 0.35) : '';
         button.title = `Subcell ${subIndex + 1} · ${note}`;
         button.setAttribute('aria-pressed', String(selected));
       });
-      const input = document.getElementById('note-editor-input');
-      if (document.activeElement !== input) input.value = currentNote;
-      input.setAttribute('aria-label', `${ringLabel(ring)} cell ${noteEditorCellIndex + 1} subcell ${noteEditorSubcellIndex + 1} note`);
-      input.title = 'Scientific notation or a positive ratio, such as C4, F#3, Bb5, or 11/10';
     }
 
     function drawStrip() {
