@@ -2036,13 +2036,16 @@
       ctx.fillStyle = '#8a94a6';
       ctx.fillText(`${ringLabel(linkedFrom || ring)}${linkLabel} — ${DRAW_TOOL_LABELS[drawTool]}${denseLabel}`, STRIP_X, stripTop + 16);
       const barMaxH = stripBarMaxHeight();
+      const state = ringStates.get(ring.id);
+      const activeDataIndex = state && state.dispCell >= 0 ? rotationDataIndex(ring, state.dispCell) : -1;
       for (const bar of bars) {
         const arr = ring[toolKey][bar.dataIndex];
         const fallback = drawTool === 'velocity' ? DEFAULT_VELOCITY : 100;
         const value = (arr && arr[bar.subIndex] !== undefined) ? arr[bar.subIndex] : fallback;
         const maxValue = drawTool === 'velocity' ? 127 : 100;
         const barH = (Math.min(value, maxValue) / maxValue) * barMaxH;
-        ctx.globalAlpha = 0.6;
+        const isActive = state && activeDataIndex === bar.dataIndex && state.dispSubcell === bar.subIndex;
+        ctx.globalAlpha = isActive ? 0.85 : 0.6;
         ctx.fillStyle = ring.color;
         ctx.fillRect(bar.x, STRIP_BAR_BOTTOM - barH, bar.w, barH);
         ctx.globalAlpha = 1;
