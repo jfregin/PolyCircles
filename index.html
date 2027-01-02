@@ -2209,16 +2209,16 @@
     function syncNoteEditorVisibility() {
       if (!stripVisible || drawTool !== 'notes') {
         noteEditorWasVisible = false;
-        return;
+        return null;
       }
       const layout = stripLayout();
       if (!layout) {
         noteEditorWasVisible = false;
-        return;
+        return null;
       }
       const opening = !noteEditorWasVisible;
       noteEditorWasVisible = true;
-      if (!opening) return;
+      if (!opening) return layout;
       const ring = reconcileNoteEditorSelection(layout);
       const currentNote = getRingNote(ring, noteEditorCellIndex, noteEditorSubcellIndex);
       const info = noteKeyboardInfo(currentNote);
@@ -2227,16 +2227,16 @@
       else if (selectedOctave > noteEditorOctave + 1) noteEditorOctave = selectedOctave - 1;
       noteEditorOctave = Math.max(-1, Math.min(9, noteEditorOctave));
       noteEditorSignature = '';
+      return layout;
     }
 
-    function updateNoteEditor() {
+    function updateNoteEditor(layout) {
       const editor = document.getElementById('note-editor');
       if (!stripVisible || drawTool !== 'notes') {
         editor.style.display = 'none';
         noteEditorSignature = '';
         return;
       }
-      const layout = stripLayout();
       if (!layout) {
         editor.style.display = 'none';
         noteEditorSignature = '';
@@ -2808,8 +2808,8 @@
       arrow.style.cursor = 'pointer';
       arrow.style.touchAction = 'auto';
       toolButton.style.display = stripVisible ? '' : 'none';
-      syncNoteEditorVisibility();
-      updateNoteEditor();
+      const layout = syncNoteEditorVisibility();
+      updateNoteEditor(layout);
     }
     function setDrawTool(tool, forceShow = false) {
       const opening = forceShow || !stripVisible || drawTool !== tool;
